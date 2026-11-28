@@ -442,7 +442,11 @@ test("changing duration keeps existing booking snapshots and applies to availabi
     }),
   });
   expect(overlappingBooking.status).toBe(409);
-  expect(await overlappingBooking.json()).toMatchObject({ code: "slot_unavailable" });
+  // Same code as a duration change; the message proves the overlap check fired.
+  expect(await overlappingBooking.json()).toEqual({
+    code: "slot_unavailable",
+    message: "Выбранное время больше недоступно. Выберите другой слот.",
+  });
 });
 
 test("can retry after a confirmed storage failure", async () => {
