@@ -22,11 +22,18 @@ test('snapshot includes tracked diffs only and refuses a failed secret scan', ()
     const first = run('node', [script], env);
     assert.equal(first.status, 0, first.stderr);
     const path = readFileSync(output, 'utf8').trim().slice(5);
-    const patch = readFileSync(join(path, 'worktree-1.patch'), 'utf8');
+    const patch = readFileSync(join(path, 'worktree-1-unstaged.patch'), 'utf8');
     assert.match(patch, /\+after/); assert.doesNotMatch(patch, /node_modules|ignored/);
     rmSync(path, { recursive: true }); writeFileSync(output, '');
     assert.notEqual(run('node', [script], { ...env, TEST_SCAN_STATUS: '1' }).status, 0);
     assert.equal(readFileSync(output, 'utf8'), '');
     assert.equal(readdirSync(dir).filter((name) => name.startsWith('implement-spec-diff-')).length, 0);
+    writeFileSync(join(repo, 'a.txt'), 'staged\n');
+    assert.equal(run('git', ['add', 'a.txt']).status, 0);
+    writeFileSync(join(repo, 'a.txt'), 'before\n');
+    assert.equal(run('node', [script], env).status, 0);
+    const resumed = readFileSync(output, 'utf8').trim().slice(5);
+    assert.match(readFileSync(join(resumed, 'worktree-1-staged.patch'), 'utf8'), /\+staged/);
+    assert.match(readFileSync(join(resumed, 'worktree-1-unstaged.patch'), 'utf8'), /\+before/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

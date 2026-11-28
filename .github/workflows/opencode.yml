@@ -144,8 +144,8 @@ jobs:
           fi
           timeout --kill-after=10s 35m .github/opencode-review/node_modules/.bin/opencode github run
           status=$?
-          if [[ $status -eq 124 ]]; then
-            echo 'reason=timeout' >> "$GITHUB_OUTPUT"
+          if [[ $status -eq 124 || $status -eq 137 ]]; then
+            echo 'reason=timeout_or_killed' >> "$GITHUB_OUTPUT"
           elif [[ $status -ne 0 ]]; then
             echo 'reason=agent_failed' >> "$GITHUB_OUTPUT"
           else
@@ -154,7 +154,7 @@ jobs:
           exit "$status"
       - name: Capture tracked unfinished changes after timeout
         id: snapshot
-        if: always() && steps.agent.outputs.reason == 'timeout' && steps.agent.outputs.implement_spec == 'true'
+        if: always() && steps.agent.outputs.reason == 'timeout_or_killed' && steps.agent.outputs.implement_spec == 'true'
         run: node scripts/implement-spec-snapshot.mjs
       - name: Upload scanned unfinished changes
         if: always() && steps.snapshot.outcome == 'success' && steps.snapshot.outputs.path != ''
@@ -190,7 +190,7 @@ jobs:
             const current = await github.rest.pulls.get({ ...context.repo, pull_number: pr });
             let reason = 'infra';
             if (process.env.BUDGET === 'limit_exhausted') reason = 'limit_exhausted';
-            else if (process.env.AGENT_REASON === 'timeout') reason = 'timeout';
+            else if (process.env.AGENT_REASON === 'timeout_or_killed') reason = 'timeout';
             else if (process.env.AGENT === 'failure') reason = 'agent_failed';
             const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}/attempts/${context.runAttempt}`;
             await github.rest.issues.createComment({ ...context.repo, issue_number: pr,

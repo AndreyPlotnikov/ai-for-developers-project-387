@@ -17,13 +17,21 @@ try {
     const actual = realpathSync(path);
     const rel = relative(root, actual);
     if (rel.startsWith('..') || isAbsolute(rel)) throw new Error('Worktree outside workspace; snapshot refused');
-    const files = run('git', ['diff', '--no-renames', '--name-only', '-z', 'HEAD', '--'], actual).split('\0').filter(Boolean);
-    const safe = files.filter((file) => !/(^|\/)(node_modules|\.git)(\/|$)/i.test(file) && !/(^|\/)(\.env[^/]*|[^/]+\.(pem|key|p12|pfx))$/i.test(file));
-    if (safe.length !== files.length) throw new Error('Sensitive paths found; snapshot refused');
-    if (!safe.length) continue;
-    const patch = run('git', ['diff', '--no-renames', '--binary', 'HEAD', '--', ...safe], actual);
+    const stages = [
+      { name: 'staged', args: ['--cached'] },
+      { name: 'unstaged', args: [] },
+    ];
+    const patches = [];
+    for (const stage of stages) {
+      const files = run('git', ['diff', '--no-renames', '--name-only', '-z', ...stage.args, '--'], actual).split('\0').filter(Boolean);
+      const safe = files.filter((file) => !/(^|\/)(node_modules|\.git)(\/|$)/i.test(file) && !/(^|\/)(\.env[^/]*|[^/]+\.(pem|key|p12|pfx))$/i.test(file));
+      if (safe.length !== files.length) throw new Error('Sensitive paths found; snapshot refused');
+      if (safe.length) patches.push({ name: stage.name, content: run('git', ['diff', '--no-renames', '--binary', ...stage.args, '--', ...safe], actual) });
+    }
+    if (!patches.length) continue;
     const head = run('git', ['rev-parse', 'HEAD'], actual).trim();
-    writeFileSync(join(destination, `worktree-${++count}.patch`), patch, { mode: 0o600 });
+    count++;
+    for (const patch of patches) writeFileSync(join(destination, `worktree-${count}-${patch.name}.patch`), patch.content, { mode: 0o600 });
     writeFileSync(join(destination, `worktree-${count}.txt`), `worktree=${rel || '.'}\nhead=${head}\n`, { mode: 0o600 });
   }
   if (!count) { rmSync(destination, { recursive: true, force: true }); process.exit(0); }
