@@ -34,13 +34,18 @@ jobs:
             echo "::error::Checked out $actual instead of PR head $HEAD_SHA"
             exit 1
           fi
+          # Replaced by the test step; stays if setup fails before it.
+          printf 'result=setup_failed\nsha=%s\nrun=%s/%s/actions/runs/%s/attempts/%s\n' "$HEAD_SHA" \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            > browser-check/result.txt
       - name: Find acceptance tests
         id: tests
         run: |
           if [[ -f frontend/playwright.acceptance.config.ts ]]; then
             echo 'present=true' >> "$GITHUB_OUTPUT"
           else
-            echo 'This PR has no acceptance tests; nothing to check.' | tee browser-check/result.txt
+            echo 'This PR has no acceptance tests; nothing to check.'
+            sed -i 's/^result=setup_failed$/result=skipped/' browser-check/result.txt
           fi
       - if: steps.tests.outputs.present == 'true'
         uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5
@@ -72,15 +77,44 @@ jobs:
         env:
           CI: 'true'
           E2E_BASE_URL: http://127.0.0.1:4173
-          # Evidence paths are set here, not by the PR's config.
-          PLAYWRIGHT_HTML_OUTPUT_DIR: ${{ github.workspace }}/browser-check/report
-          PLAYWRIGHT_HTML_OPEN: never
         run: |
+          # Evidence settings belong to this workflow, not to the PR's config:
+          # wrap it and force trace, screenshots, output and reporters.
+          evidence="$GITHUB_WORKSPACE/browser-check"
+          cat > frontend/browser-check.config.ts <<EOF
+          import base from "./playwright.acceptance.config";
+          export default {
+            ...base,
+            outputDir: "$evidence/test-results",
+            reporter: [
+              ["list"],
+              ["html", { outputFolder: "$evidence/report", open: "never" }],
+              ["json", { outputFile: "$evidence/results.json" }],
+            ],
+            use: { ...base.use, trace: "on", screenshot: "on" },
+            // Project settings take precedence, so force evidence there too.
+            projects: base.projects?.map((project) => ({
+              ...project,
+              outputDir: undefined,
+              use: { ...project.use, trace: "on", screenshot: "on" },
+            })),
+          };
+          EOF
           set +e
-          pnpm --dir frontend exec playwright test --config playwright.acceptance.config.ts \
-            --trace on --reporter list,html --output "$GITHUB_WORKSPACE/browser-check/test-results"
+          pnpm --dir frontend exec playwright test --config browser-check.config.ts
           status=$?
-          if [[ $status -eq 0 ]]; then result=passed; else result=failed; fi
+          # Passed only if at least one test ran and none failed.
+          ran="$(jq '(.stats.expected // 0) + (.stats.unexpected // 0) + (.stats.flaky // 0)' "$evidence/results.json" 2> /dev/null || echo 0)"
+          # Every executed test must leave its own trace and screenshot,
+          # whatever the config or test.use() says.
+          missing=0
+          for dir in "$evidence"/test-results/*/; do
+            [[ -f "$dir/trace.zip" ]] && compgen -G "$dir*.png" > /dev/null || missing=1
+          done
+          if [[ $status -ne 0 ]]; then result=failed
+          elif [[ "$ran" -eq 0 ]]; then result=no_tests_ran; status=1
+          elif [[ $missing -ne 0 ]]; then result=missing_evidence; status=1
+          else result=passed; fi
           printf 'result=%s\nsha=%s\nrun=%s/%s/actions/runs/%s/attempts/%s\n' "$result" "$HEAD_SHA" \
             "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
             | tee browser-check/result.txt
