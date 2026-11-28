@@ -134,6 +134,20 @@ mise run check
 
 Команда запускает линтеры, проверку форматирования и типов, тесты бекенда, сборку фронтенда и браузерные E2E-тесты Playwright. Playwright устанавливает Chromium Headless Shell при первом запуске и переиспользует его при следующих. Ту же команду запускают `pre-push` и GitHub Actions.
 
+### Независимая браузерная проверка
+
+[Browser check](.github/workflows/browser-check.yml) запускается на каждом PR из этого репозитория без секретов и модели. Он делает checkout точного `head.sha` PR (а не временного merge-коммита), записывает `git rev-parse HEAD`, собирает backend и frontend, запускает production-сервер с чистой базой и проходит приёмочные тесты из `frontend/acceptance/` по конфигурации `frontend/playwright.acceptance.config.ts` с trace и скриншотами для каждого прогона. Приёмочные тесты пишутся отдельно от реализации по сценариям согласованной спецификации. PR без такой конфигурации проверку пропускает.
+
+Артефакт `browser-check-<head SHA>-<попытка>` содержит `sha.txt`, `result.txt` с результатом, SHA и ссылкой на прогон, HTML-отчёт, trace и скриншоты. Перед мержем сверьте SHA артефакта с текущим head PR и откройте trace: после нового push старый артефакт описывает прежнюю версию.
+
+Локальный запуск на production-сборке:
+
+```bash
+pnpm --dir backend build && pnpm --dir frontend build
+(cd backend && DATABASE_PATH=/tmp/acceptance.sqlite FRONTEND_DIST=$PWD/../frontend/dist PORT=4173 node dist/index.js &)
+E2E_BASE_URL=http://127.0.0.1:4173 pnpm --dir frontend exec playwright test --config playwright.acceptance.config.ts
+```
+
 ### Quality gates
 
 `mise run check` включает проверку зависимостей через OSV (требуется сеть), поиск секретов, неиспользуемого кода и циклических импортов, проверку схем и воспроизводимости генерации. Git-хук `pre-commit` проверяет изменённые файлы, `commit-msg` — Conventional Commits, а `pre-push` запускает полный набор. После изменения конфигурации хуков выполните `mise run setup`.
