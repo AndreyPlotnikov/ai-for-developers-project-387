@@ -58,3 +58,16 @@ test('authorizes commands only for trusted users and non-fork PRs', async () => 
   assert.equal(await authorize({ head: 'fork/repo' }), 'false');
   assert.equal(await authorize({ head: null, event: 'review' }), 'false');
 });
+
+test('reports a timed-out issue without trying to read it as a PR', async () => {
+  const match = workflow.match(/name: Report outcome without a model[\s\S]*?script: \|\n((?: {12}.+\n|\n)+)/);
+  assert.ok(match);
+  const source = match[1].replace(/^ {12}/gm, '');
+  const executeReport = new Function('context', 'github', 'process', `return (async () => { ${source} })()`);
+  let comment;
+  const context = { payload: { issue: { number: 21 } }, repo: { owner: 'owner', repo: 'repo' }, serverUrl: 'https://example.test', runId: 4, runAttempt: 1 };
+  const github = { rest: { pulls: { get: () => { throw new Error('not a PR'); } }, issues: { createComment: async (value) => { comment = value; } } } };
+  await executeReport(context, github, { env: { AGENT_REASON: 'timeout_or_killed' } });
+  assert.equal(comment.issue_number, 21);
+  assert.match(comment.body, /timeout_or_killed/);
+});

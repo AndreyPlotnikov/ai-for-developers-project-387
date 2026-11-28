@@ -26,7 +26,7 @@ try {
       const files = run('git', ['diff', '--no-renames', '--name-only', '-z', ...stage.args, '--'], actual).split('\0').filter(Boolean);
       const safe = files.filter((file) => !/(^|\/)(node_modules|\.git)(\/|$)/i.test(file) && !/(^|\/)(\.env[^/]*|[^/]+\.(pem|key|p12|pfx))$/i.test(file));
       if (safe.length !== files.length) throw new Error('Sensitive paths found; snapshot refused');
-      if (safe.length) patches.push({ name: stage.name, content: run('git', ['diff', '--no-renames', '--binary', ...stage.args, '--', ...safe], actual) });
+      if (safe.length) patches.push({ name: stage.name, content: run('git', ['diff', '--no-renames', '--binary', ...stage.args, '--', ...safe.map((file) => `:(literal)${file}`)], actual) });
     }
     if (!patches.length) continue;
     const head = run('git', ['rev-parse', 'HEAD'], actual).trim();

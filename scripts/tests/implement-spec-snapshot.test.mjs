@@ -13,8 +13,10 @@ test('snapshot includes tracked diffs only and refuses a failed secret scan', ()
     const run = (cmd, args, env = {}) => spawnSync(cmd, args, { cwd: repo, encoding: 'utf8', env: { ...process.env, ...env } });
     for (const args of [['init', '-b', 'main'], ['config', 'user.name', 'Test'], ['config', 'user.email', 'test@example.test']]) assert.equal(run('git', args).status, 0);
     writeFileSync(join(repo, 'a.txt'), 'before\n');
-    for (const args of [['add', 'a.txt'], ['commit', '-m', 'base']]) assert.equal(run('git', args).status, 0);
+    writeFileSync(join(repo, 'page[1].ts'), 'before\n');
+    for (const args of [['add', 'a.txt', 'page[1].ts'], ['commit', '-m', 'base']]) assert.equal(run('git', args).status, 0);
     writeFileSync(join(repo, 'a.txt'), 'after\n');
+    writeFileSync(join(repo, 'page[1].ts'), 'literal filename change\n');
     mkdirSync(join(repo, 'node_modules')); writeFileSync(join(repo, 'node_modules', 'secret'), 'ignored\n');
     writeFileSync(join(bin, 'betterleaks'), '#!/bin/sh\nexit "${TEST_SCAN_STATUS:-0}"\n', { mode: 0o755 });
     const output = join(dir, 'output'); writeFileSync(output, '');
@@ -23,7 +25,7 @@ test('snapshot includes tracked diffs only and refuses a failed secret scan', ()
     assert.equal(first.status, 0, first.stderr);
     const path = readFileSync(output, 'utf8').trim().slice(5);
     const patch = readFileSync(join(path, 'worktree-1-unstaged.patch'), 'utf8');
-    assert.match(patch, /\+after/); assert.doesNotMatch(patch, /node_modules|ignored/);
+    assert.match(patch, /\+after/); assert.match(patch, /\+literal filename change/); assert.doesNotMatch(patch, /node_modules|ignored/);
     rmSync(path, { recursive: true }); writeFileSync(output, '');
     assert.notEqual(run('node', [script], { ...env, TEST_SCAN_STATUS: '1' }).status, 0);
     assert.equal(readFileSync(output, 'utf8'), '');

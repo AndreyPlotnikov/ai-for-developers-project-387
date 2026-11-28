@@ -16,7 +16,7 @@ test('checkpoint survives an interrupted run and resumes the same branch and PR'
   try {
     const bin = join(dir, 'bin'); mkdirSync(bin);
     const state = join(dir, 'prs.json'); writeFileSync(state, '[]');
-    writeFileSync(join(bin, 'gh'), `#!/usr/bin/env node\nconst fs=require('fs'); const f=process.env.TEST_PR_STATE; const p=JSON.parse(fs.readFileSync(f)); if(process.argv[3]==='list') console.log(JSON.stringify(p)); else if(process.argv[3]==='create'){p.push({number:1,state:'OPEN',isDraft:true,baseRefName:'main',url:'https://example.test/pr/1'}); fs.writeFileSync(f,JSON.stringify(p));} else process.exit(1);\n`, { mode: 0o755 });
+    writeFileSync(join(bin, 'gh'), `#!/usr/bin/env node\nconst fs=require('fs'); const f=process.env.TEST_PR_STATE; const p=JSON.parse(fs.readFileSync(f)); if(process.argv[3]==='list') console.log(JSON.stringify(p)); else if(process.argv[3]==='create'){p.push({number:1,state:'OPEN',isDraft:true,baseRefName:'main',url:'https://example.test/pr/1',body:process.argv[process.argv.indexOf('--body')+1]}); fs.writeFileSync(f,JSON.stringify(p));} else if(process.argv[3]==='edit'){p[0].body=process.argv[process.argv.indexOf('--body')+1];fs.writeFileSync(f,JSON.stringify(p));} else process.exit(1);\n`, { mode: 0o755 });
     writeFileSync(join(bin, 'betterleaks'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     const env = { PATH: `${bin}${delimiter}${process.env.PATH}`, TEST_PR_STATE: state };
     const origin = join(dir, 'origin.git'); const first = join(dir, 'first'); const second = join(dir, 'second');
@@ -40,7 +40,11 @@ test('checkpoint survives an interrupted run and resumes the same branch and PR'
     writeFileSync(join(second, 'file.txt'), 'second ticket\n');
     for (const args of [['add', 'file.txt'], ['commit', '-m', 'feat: second (#44)']]) ok(command(second, 'git', args));
     ok(command(second, 'node', [checkpoint, 'checkpoint', '42', 'main'], env));
-    assert.equal(JSON.parse(readFileSync(state)).length, 1);
+    const prs = JSON.parse(readFileSync(state));
+    assert.equal(prs.length, 1);
+    assert.match(prs[0].body, /Closes #42/);
+    assert.match(prs[0].body, /Closes #43/);
+    assert.match(prs[0].body, /Closes #44/);
     assert.match(ok(command(dir, 'git', ['--git-dir', origin, 'show', 'refs/heads/implement-spec/42:file.txt'])), /second ticket/);
     assert.notEqual(command(first, 'node', [checkpoint, 'checkpoint', '42', 'main'], env).status, 0);
   } finally { rmSync(dir, { recursive: true, force: true }); }

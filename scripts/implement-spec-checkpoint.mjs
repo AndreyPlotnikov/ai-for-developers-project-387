@@ -26,7 +26,7 @@ function fetchRemote() {
   return true;
 }
 function prs() {
-  return JSON.parse(run('gh', ['pr', 'list', '--head', branch, '--state', 'all', '--limit', '100', '--json', 'number,state,baseRefName,url,isDraft']).stdout);
+  return JSON.parse(run('gh', ['pr', 'list', '--head', branch, '--state', 'all', '--limit', '100', '--json', 'number,state,baseRefName,url,isDraft,body']).stdout);
 }
 function validatePrs(items) {
   if (items.some((pr) => pr.state !== 'OPEN' || pr.baseRefName !== base || !pr.isDraft) || items.length > 1) {
@@ -58,8 +58,21 @@ if (action === 'start') {
   }
   run('betterleaks', ['git', '--no-banner', '--redact', '--log-opts', `refs/remotes/origin/${base}..HEAD`]);
   git('push', 'origin', `HEAD:${ref}`);
+  const tickets = new Set(git('log', '--format=%s', `refs/remotes/origin/${base}..HEAD`).split('\n').map((subject) => subject.match(/\(#([1-9][0-9]*)\)\s*$/)?.[1]).filter((number) => number && number !== issue));
+  const markerStart = '<!-- implement-spec-tickets:start -->';
+  const markerEnd = '<!-- implement-spec-tickets:end -->';
+  const managed = `${markerStart}\nCloses #${issue}${[...tickets].map((number) => `\nCloses #${number}`).join('')}\n${markerEnd}`;
   if (!existing.length) {
-    run('gh', ['pr', 'create', '--draft', '--base', base, '--head', branch, '--title', `Implement spec #${issue}`, '--body', `Closes #${issue}\n\nWork in progress. Ticket commits are published as checkpoints.`]);
+    run('gh', ['pr', 'create', '--draft', '--base', base, '--head', branch, '--title', `Implement spec #${issue}`, '--body', `Work in progress. Ticket commits are published as checkpoints.\n\n${managed}`]);
+  } else {
+    const body = existing[0].body || '';
+    const start = body.indexOf(markerStart);
+    const end = body.indexOf(markerEnd);
+    if ((start === -1) !== (end === -1) || (start !== -1 && (end < start || body.indexOf(markerStart, start + 1) !== -1 || body.indexOf(markerEnd, end + 1) !== -1))) {
+      throw new Error('PR checkpoint markers are malformed; resolve them manually');
+    }
+    const updated = start === -1 ? `${body}\n\n${managed}` : `${body.slice(0, start)}${managed}${body.slice(end + markerEnd.length)}`;
+    run('gh', ['pr', 'edit', String(existing[0].number), '--body', updated]);
   }
   const confirmed = prs();
   validatePrs(confirmed);
