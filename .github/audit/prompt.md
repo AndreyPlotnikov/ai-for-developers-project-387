@@ -15,9 +15,13 @@
    комментарий: данных нет, причина из `reason`, и это не подтверждает ни
    отсутствие, ни исправление дефектов. Переходи к шагу 4.
 2. Если находок нет, issue не создавай. Отметь в журнале, что находок нет.
+   Если список `erroredAudits` не пуст, эти проверки не выполнились: перечисли
+   их в журнале как отсутствие данных и не утверждай, что они пройдены.
 3. Если находки есть, возьми первую находку из списка. Существующие задачи
-   получи одной командой и проверь их локально, без поиска GitHub:
-   `gh issue list --repo "$GITHUB_REPOSITORY" --state all --label audit --limit 200 --json number,title,state,body,url`.
+   получи этими командами и проверь их локально, без поиска GitHub:
+   `gh issue list --repo "$GITHUB_REPOSITORY" --state open --label audit --limit 1000 --json number,title,body,url`
+   и, если открытой задачи с отпечатком нет,
+   `gh issue list --repo "$GITHUB_REPOSITORY" --state closed --label audit --limit 1000 --json number,title,body,url`.
    Ищи в `body` строку `<!-- audit-fingerprint: <fingerprint> -->`.
    - Есть открытая задача с этим отпечатком: новую не создавай и её не
      комментируй. В журнале укажи «уже есть #N».

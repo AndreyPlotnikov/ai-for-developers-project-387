@@ -132,8 +132,10 @@ jobs:
             const comments = await github.paginate(github.rest.issues.listComments, {
               ...context.repo, issue_number: Number(process.env.LOG_ISSUE), per_page: 100,
             });
-            const published = comments.find((comment) => comment.body.includes(process.env.RUN_MARKER));
-            if (!published) core.setFailed('The agent did not publish this run to the audit log.');
+            // The marker alone is not a result: require the run link as well.
+            const published = comments.find((comment) =>
+              comment.body.includes(process.env.RUN_MARKER) && comment.body.includes(process.env.RUN_URL));
+            if (!published) core.setFailed('The agent did not publish this run with its run link to the audit log.');
             else core.summary.addRaw(`Вывод агента: ${published.html_url}\n\n`);
             const issues = await github.paginate(github.rest.issues.listForRepo, {
               ...context.repo, labels: 'audit', state: 'open', per_page: 100,

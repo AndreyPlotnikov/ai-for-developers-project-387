@@ -15,6 +15,7 @@ const lhr = {
     'is-on-https': { id: 'is-on-https', title: 'HTTPS', score: 1, scoreDisplayMode: 'binary' },
     'diagnostics': { id: 'diagnostics', title: 'Info', score: null, scoreDisplayMode: 'informative' },
     'unused-javascript': { id: 'unused-javascript', title: 'Unused JS', score: 0, scoreDisplayMode: 'manual' },
+    'image-alt': { id: 'image-alt', title: 'Alt', score: null, scoreDisplayMode: 'error' },
   },
 };
 
@@ -27,6 +28,7 @@ test('summary keeps failed scored audits, worst first, with stable fingerprints'
     'lighthouse:app.example:render-blocking-resources',
   ]);
   assert.deepEqual(summarize(lhr, { kind: 'live' }).findings, summary.findings);
+  assert.deepEqual(summary.erroredAudits, ['image-alt']);
 });
 
 test('training findings are marked and never share fingerprints with live ones', () => {

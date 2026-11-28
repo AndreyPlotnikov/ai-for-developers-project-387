@@ -32,6 +32,11 @@ export function summarize(lhr, { kind, appUrl, reason }) {
       displayValue: audit.displayValue ?? null,
       description: (audit.description ?? '').slice(0, 500),
     }));
+  // Audits that failed to run are missing data, not passed checks.
+  const erroredAudits = Object.values(lhr.audits ?? {})
+    .filter((audit) => audit.scoreDisplayMode === 'error')
+    .map((audit) => audit.id)
+    .sort();
   return {
     ...base,
     status: 'ok',
@@ -41,6 +46,7 @@ export function summarize(lhr, { kind, appUrl, reason }) {
     training: kind === 'training',
     categories,
     findings,
+    erroredAudits,
   };
 }
 
