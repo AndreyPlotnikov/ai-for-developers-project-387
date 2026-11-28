@@ -58,7 +58,7 @@ run = [
   "node --test scripts/tests/opencode-budget.test.mjs scripts/tests/opencode-review.test.mjs scripts/tests/implement-spec-checkpoint.test.mjs scripts/tests/implement-spec-snapshot.test.mjs scripts/tests/implement-spec-timeout.test.mjs scripts/tests/implement-spec-prompt.test.mjs",
   "betterleaks git --redact --no-banner",
   "osv-scanner scan source -L backend/pnpm-lock.yaml -L frontend/pnpm-lock.yaml",
-  "check-jsonschema --builtin-schema vendor.github-workflows .github/workflows/check.yml .github/workflows/hexlet-check.yml .github/workflows/release-please.yml .github/workflows/opencode.yml .github/workflows/opencode-triage.yml .github/workflows/opencode-review.yml .github/workflows/implement-spec-smoke.yml",
+  "check-jsonschema --builtin-schema vendor.github-workflows .github/workflows/check.yml .github/workflows/hexlet-check.yml .github/workflows/release-please.yml .github/workflows/opencode.yml .github/workflows/opencode-triage.yml .github/workflows/opencode-review.yml .github/workflows/implement-spec-smoke.yml .github/workflows/browser-check.yml",
   "check-jsonschema --builtin-schema vendor.renovate renovate.json",
   "check-jsonschema --schemafile backend/node_modules/knip/schema.json backend/knip.json frontend/knip.json",
   "pnpm --dir frontend exec playwright install --only-shell chromium",

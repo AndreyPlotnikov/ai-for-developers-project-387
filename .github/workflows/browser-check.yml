@@ -1,0 +1,89 @@
+name: Browser check
+
+# Independent check of the running version: the production build of the exact
+# PR head SHA (not the temporary merge commit) is started with a fresh database
+# and walked through the PR's acceptance tests. No model and no secrets.
+on:
+  pull_request:
+
+concurrency:
+  group: browser-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Record the checked SHA
+        run: |
+          mkdir -p browser-check
+          actual="$(git rev-parse HEAD)"
+          printf '%s\n' "$actual" > browser-check/sha.txt
+          if [[ "$actual" != "$HEAD_SHA" ]]; then
+            echo "::error::Checked out $actual instead of PR head $HEAD_SHA"
+            exit 1
+          fi
+      - name: Find acceptance tests
+        id: tests
+        run: |
+          if [[ -f frontend/playwright.acceptance.config.ts ]]; then
+            echo 'present=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'This PR has no acceptance tests; nothing to check.' | tee browser-check/result.txt
+          fi
+      - if: steps.tests.outputs.present == 'true'
+        uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5
+        with:
+          version: 2026.10.25
+      - if: steps.tests.outputs.present == 'true'
+        run: mise run install
+      - if: steps.tests.outputs.present == 'true'
+        run: pnpm --dir frontend exec playwright install-deps chromium-headless-shell
+      - name: Build and start the production server
+        if: steps.tests.outputs.present == 'true'
+        run: |
+          pnpm --dir backend build
+          pnpm --dir frontend build
+          cd backend
+          DATABASE_PATH="$RUNNER_TEMP/browser-check.sqlite" \
+            FRONTEND_DIST="$GITHUB_WORKSPACE/frontend/dist" PORT=4173 \
+            nohup node dist/index.js > "$GITHUB_WORKSPACE/browser-check/server.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -sf http://127.0.0.1:4173/api/meeting-types > /dev/null && exit 0
+            sleep 1
+          done
+          echo '::error::Production server did not start'
+          exit 1
+      - name: Run acceptance tests with trace
+        if: steps.tests.outputs.present == 'true'
+        env:
+          CI: 'true'
+          E2E_BASE_URL: http://127.0.0.1:4173
+        run: |
+          set +e
+          pnpm --dir frontend exec playwright test --config playwright.acceptance.config.ts
+          status=$?
+          if [[ $status -eq 0 ]]; then result=passed; else result=failed; fi
+          printf 'result=%s\nsha=%s\nrun=%s/%s/actions/runs/%s/attempts/%s\n' "$result" "$HEAD_SHA" \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            | tee browser-check/result.txt
+          exit "$status"
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: browser-check-${{ github.event.pull_request.head.sha }}-${{ github.run_attempt }}
+          path: browser-check/
+          retention-days: 30
+          if-no-files-found: error
