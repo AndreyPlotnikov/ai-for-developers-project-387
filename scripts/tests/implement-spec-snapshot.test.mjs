@@ -1,0 +1,32 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve, delimiter } from 'node:path';
+import { spawnSync } from 'node:child_process';
+const script = resolve('scripts/implement-spec-snapshot.mjs');
+
+test('snapshot includes tracked diffs only and refuses a failed secret scan', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'snapshot-'));
+  try {
+    const repo = join(dir, 'repo'); const bin = join(dir, 'bin'); mkdirSync(repo); mkdirSync(bin);
+    const run = (cmd, args, env = {}) => spawnSync(cmd, args, { cwd: repo, encoding: 'utf8', env: { ...process.env, ...env } });
+    for (const args of [['init', '-b', 'main'], ['config', 'user.name', 'Test'], ['config', 'user.email', 'test@example.test']]) assert.equal(run('git', args).status, 0);
+    writeFileSync(join(repo, 'a.txt'), 'before\n');
+    for (const args of [['add', 'a.txt'], ['commit', '-m', 'base']]) assert.equal(run('git', args).status, 0);
+    writeFileSync(join(repo, 'a.txt'), 'after\n');
+    mkdirSync(join(repo, 'node_modules')); writeFileSync(join(repo, 'node_modules', 'secret'), 'ignored\n');
+    writeFileSync(join(bin, 'betterleaks'), '#!/bin/sh\nexit "${TEST_SCAN_STATUS:-0}"\n', { mode: 0o755 });
+    const output = join(dir, 'output'); writeFileSync(output, '');
+    const env = { GITHUB_WORKSPACE: repo, RUNNER_TEMP: dir, GITHUB_OUTPUT: output, PATH: `${bin}${delimiter}${process.env.PATH}` };
+    const first = run('node', [script], env);
+    assert.equal(first.status, 0, first.stderr);
+    const path = readFileSync(output, 'utf8').trim().slice(5);
+    const patch = readFileSync(join(path, 'worktree-1.patch'), 'utf8');
+    assert.match(patch, /\+after/); assert.doesNotMatch(patch, /node_modules|ignored/);
+    rmSync(path, { recursive: true }); writeFileSync(output, '');
+    assert.notEqual(run('node', [script], { ...env, TEST_SCAN_STATUS: '1' }).status, 0);
+    assert.equal(readFileSync(output, 'utf8'), '');
+    assert.equal(readdirSync(dir).filter((name) => name.startsWith('implement-spec-diff-')).length, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

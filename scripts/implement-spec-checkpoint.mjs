@@ -1,0 +1,68 @@
+#!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
+
+function run(command, args, { allowFailure = false } = {}) {
+  const result = spawnSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  if (result.error) throw result.error;
+  if (result.status !== 0 && !allowFailure) {
+    // Git and GitHub errors can include credentials. Do not print their output.
+    throw new Error(`${command} failed (exit ${result.status})`);
+  }
+  return result;
+}
+const git = (...args) => run('git', args).stdout.trim();
+const [action, issue, base = process.env.IMPLEMENT_SPEC_BASE] = process.argv.slice(2);
+if (!['start', 'checkpoint'].includes(action) || !/^[1-9][0-9]*$/.test(issue || '') || !base || !/^[A-Za-z0-9._/-]+$/.test(base)) {
+  throw new Error('Usage: node scripts/implement-spec-checkpoint.mjs start|checkpoint SPEC_ISSUE [BASE]');
+}
+const branch = `implement-spec/${issue}`;
+const ref = `refs/heads/${branch}`;
+const remoteRef = `refs/remotes/origin/${branch}`;
+function fetchRemote() {
+  const result = run('git', ['ls-remote', '--exit-code', '--heads', 'origin', ref], { allowFailure: true });
+  if (result.status === 2) return false;
+  if (result.status !== 0) throw new Error('Cannot inspect remote branch');
+  git('fetch', '--no-tags', 'origin', `+${ref}:${remoteRef}`);
+  return true;
+}
+function prs() {
+  return JSON.parse(run('gh', ['pr', 'list', '--head', branch, '--state', 'all', '--limit', '100', '--json', 'number,state,baseRefName,url,isDraft']).stdout);
+}
+function validatePrs(items) {
+  if (items.some((pr) => pr.state !== 'OPEN' || pr.baseRefName !== base || !pr.isDraft) || items.length > 1) {
+    throw new Error('Existing PR is closed, is not a draft, has another base, or is ambiguous; resolve it manually');
+  }
+}
+git('fetch', '--no-tags', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`);
+const exists = fetchRemote();
+const existing = prs();
+validatePrs(existing);
+if (action === 'start') {
+  if (run('git', ['diff', '--quiet'], { allowFailure: true }).status !== 0 || run('git', ['diff', '--cached', '--quiet'], { allowFailure: true }).status !== 0) {
+    throw new Error('Commit or preserve tracked changes before starting');
+  }
+  if (existing.length && !exists) throw new Error('PR exists but its branch is missing');
+  if (run('git', ['show-ref', '--verify', '--quiet', ref], { allowFailure: true }).status === 0) {
+    throw new Error('Local integration branch already exists; inspect it before continuing');
+  }
+  git('checkout', '-b', branch, exists ? remoteRef : `refs/remotes/origin/${base}`);
+  console.log(`Using ${branch}${exists ? ' (resumed)' : ' (new)'}`);
+} else {
+  if (git('symbolic-ref', '--quiet', '--short', 'HEAD') !== branch) throw new Error(`Checkout ${branch} first`);
+  if (run('git', ['merge-base', '--is-ancestor', `refs/remotes/origin/${base}`, 'HEAD'], { allowFailure: true }).status !== 0) {
+    throw new Error('Integration branch is not based on the current base branch');
+  }
+  if (git('rev-list', '--count', `refs/remotes/origin/${base}..HEAD`) === '0') throw new Error('No completed commits to publish');
+  if (exists && run('git', ['merge-base', '--is-ancestor', remoteRef, 'HEAD'], { allowFailure: true }).status !== 0) {
+    throw new Error('Remote branch advanced or diverged; reconcile before publishing');
+  }
+  run('betterleaks', ['git', '--no-banner', '--redact', '--log-opts', `refs/remotes/origin/${base}..HEAD`]);
+  git('push', 'origin', `HEAD:${ref}`);
+  if (!existing.length) {
+    run('gh', ['pr', 'create', '--draft', '--base', base, '--head', branch, '--title', `Implement spec #${issue}`, '--body', `Closes #${issue}\n\nWork in progress. Ticket commits are published as checkpoints.`]);
+  }
+  const confirmed = prs();
+  validatePrs(confirmed);
+  if (confirmed.length !== 1) throw new Error('Branch was pushed but draft PR was not confirmed; rerun checkpoint');
+  console.log(`Checkpoint published: ${confirmed[0].url}`);
+}
