@@ -8,15 +8,16 @@ assert.ok(match, 'budget script is present in workflow');
 const source = match[1].replace(/^ {12}/gm, '');
 const execute = new Function('context', 'github', 'core', `return (async () => { ${source} })()`);
 
-async function evaluate(runs) {
+async function evaluate(runs, jobs = {}) {
   const outputs = {};
   const context = { payload: { pull_request: { number: 42 } }, repo: {}, runId: 99 };
-  const github = { rest: { actions: { listWorkflowRuns: {} } }, paginate: async () => runs };
+  const listRuns = {}; const listJobs = {};
+  const github = { rest: { actions: { listWorkflowRuns: listRuns, listJobsForWorkflowRun: listJobs } }, paginate: async (method, args) => method === listRuns ? runs : (jobs[args.run_id] || []) };
   await execute(context, github, { setOutput: (key, value) => { outputs[key] = value; }, info: () => {} });
   return outputs.reason;
 }
 
-const run = (id, run_attempt, title = 'pr-budget-42') => ({ id, run_attempt, display_title: title });
+const run = (id, run_attempt, title = 'pr-budget-42') => ({ id, run_attempt, display_title: title, status: 'completed' });
 test('allows three attempts including cancelled and repeated runs', async () => {
   assert.equal(await evaluate([run(1, 2), run(99, 1)]), 'ok');
 });
@@ -25,6 +26,15 @@ test('blocks a fourth attempt including reruns', async () => {
 });
 test('does not charge another PR', async () => {
   assert.equal(await evaluate([run(1, 5, 'pr-budget-43'), run(99, 1)]), 'ok');
+});
+test('does not charge later jobs waiting behind the current job', async () => {
+  const queued = (id) => ({ ...run(id, 1), status: 'in_progress' });
+  assert.equal(await evaluate([queued(99), queued(100), queued(101), queued(102)]), 'ok');
+  assert.equal(await evaluate([queued(99), queued(100), queued(101), queued(102)], {
+    100: [{ name: 'opencode', status: 'completed' }],
+    101: [{ name: 'opencode', status: 'completed' }],
+    102: [{ name: 'opencode', status: 'completed' }],
+  }), 'limit_exhausted');
 });
 test('fails closed if current run is missing', async () => {
   await assert.rejects(evaluate([run(1, 1)]), /missing from budget ledger/);
@@ -57,4 +67,17 @@ test('authorizes commands only for trusted users and non-fork PRs', async () => 
   assert.equal(await authorize({ head: 'owner/repo' }), true);
   assert.equal(await authorize({ head: 'fork/repo' }), 'false');
   assert.equal(await authorize({ head: null, event: 'review' }), 'false');
+});
+
+test('reports a timed-out issue without trying to read it as a PR', async () => {
+  const match = workflow.match(/name: Report outcome without a model[\s\S]*?script: \|\n((?: {12}.+\n|\n)+)/);
+  assert.ok(match);
+  const source = match[1].replace(/^ {12}/gm, '');
+  const executeReport = new Function('context', 'github', 'process', `return (async () => { ${source} })()`);
+  let comment;
+  const context = { payload: { issue: { number: 21 } }, repo: { owner: 'owner', repo: 'repo' }, serverUrl: 'https://example.test', runId: 4, runAttempt: 1 };
+  const github = { rest: { pulls: { get: () => { throw new Error('not a PR'); } }, issues: { createComment: async (value) => { comment = value; } } } };
+  await executeReport(context, github, { env: { AGENT_REASON: 'timeout_or_killed' } });
+  assert.equal(comment.issue_number, 21);
+  assert.match(comment.body, /timeout_or_killed/);
 });

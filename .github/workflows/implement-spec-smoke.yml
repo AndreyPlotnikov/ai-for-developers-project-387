@@ -1,0 +1,96 @@
+name: Implement spec checkpoint smoke
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: opencode-serialized
+  queue: max
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      IMPLEMENT_SPEC_BASE: ${{ github.event.repository.default_branch }}
+      SMOKE_ID: ${{ github.run_id }}${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5
+        with:
+          version: 2026.10.25
+      - name: Publish checkpoint and simulate timeout
+        id: snapshot
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          node scripts/implement-spec-checkpoint.mjs start "$SMOKE_ID"
+          file="smoke-${SMOKE_ID}.txt"
+          printf 'completed ticket\n' > "$file"
+          git add "$file"
+          git commit -m 'test: simulate completed ticket'
+          node scripts/implement-spec-checkpoint.mjs checkpoint "$SMOKE_ID"
+          printf 'staged unfinished change\n' > "$file"
+          git add "$file"
+          printf 'completed ticket\n' > "$file"
+          set +e
+          timeout --kill-after=1s 1s bash -c 'trap "" TERM; while :; do sleep 1; done'
+          status=$?
+          set -e
+          if [[ "$status" != 137 ]]; then
+            echo "Expected forced timeout, got $status"
+            exit 1
+          fi
+          node scripts/implement-spec-snapshot.mjs
+          snapshot_dir="$(sed -n 's/^path=//p' "$GITHUB_OUTPUT")"
+          test -n "$snapshot_dir"
+          grep -q 'staged unfinished change' "$snapshot_dir/worktree-1-staged.patch"
+          grep -q '+completed ticket' "$snapshot_dir/worktree-1-unstaged.patch"
+      - name: Upload smoke snapshot
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: checkpoint-smoke-${{ github.run_id }}
+          path: ${{ steps.snapshot.outputs.path }}
+          retention-days: 1
+          if-no-files-found: error
+      - name: Resume published checkpoint
+        run: |
+          set -eu
+          git clone --no-hardlinks "$GITHUB_WORKSPACE" "$RUNNER_TEMP/recovery"
+          cd "$RUNNER_TEMP/recovery"
+          git checkout --detach
+          git branch -D "implement-spec/$SMOKE_ID"
+          git remote set-url origin "https://github.com/$GITHUB_REPOSITORY.git"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          node scripts/implement-spec-checkpoint.mjs start "$SMOKE_ID"
+          file="smoke-${SMOKE_ID}.txt"
+          grep -q '^completed ticket$' "$file"
+          printf 'second completed ticket\n' > "$file"
+          git add "$file"
+          git commit -m 'test: simulate next completed ticket'
+          node scripts/implement-spec-checkpoint.mjs checkpoint "$SMOKE_ID"
+          count="$(gh pr list --head "implement-spec/$SMOKE_ID" --state open --json number --jq 'length')"
+          test "$count" = 1
+      - name: Close temporary PR and remove temporary branch
+        if: always()
+        run: |
+          set -eu
+          number="$(gh pr list --head "implement-spec/$SMOKE_ID" --state open --json number --jq '.[0].number // empty')"
+          if [[ -n "$number" ]]; then gh pr close "$number"; fi
+          if git ls-remote --exit-code --heads origin "refs/heads/implement-spec/$SMOKE_ID" > /dev/null; then
+            git push origin --delete "refs/heads/implement-spec/$SMOKE_ID"
+          fi

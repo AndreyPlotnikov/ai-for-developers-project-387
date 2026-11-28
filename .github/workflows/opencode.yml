@@ -16,8 +16,8 @@ on:
     types: [created]
 
 concurrency:
-  group: opencode-${{ github.event.issue.number || github.event.pull_request.number }}
-  cancel-in-progress: false
+  group: opencode-entry-${{ github.run_id }}
+  queue: max
 
 permissions: {}
 
@@ -62,13 +62,17 @@ jobs:
   opencode:
     needs: authorize
     if: needs.authorize.outputs.allowed == 'true'
+    concurrency:
+      group: opencode-serialized
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       actions: read
-      contents: read
+      contents: write
       id-token: write
       issues: write
+      pull-requests: write
     outputs:
       budget: ${{ steps.budget.outputs.reason }}
       setup: ${{ steps.setup.outcome }}
@@ -87,7 +91,18 @@ jobs:
             });
             const candidates = runs.filter(run => run.name === `pr-budget-${pr}` || run.display_title === `pr-budget-${pr}`);
             if (!candidates.some(run => run.id === context.runId)) throw new Error('Current run missing from budget ledger');
-            const count = candidates.reduce((sum, run) => sum + run.run_attempt, 0);
+            let count = 0;
+            for (const run of candidates) {
+              if (run.id === context.runId || run.status === 'completed') {
+                count += run.run_attempt;
+                continue;
+              }
+              count += Math.max(0, run.run_attempt - 1);
+              const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+                ...context.repo, run_id: run.id, filter: 'latest', per_page: 100,
+              });
+              if (jobs.some(job => job.name === 'opencode' && (job.status === 'completed' || job.started_at))) count++;
+            }
             core.info(`PR #${pr}: ${count} candidate attempts including current, limit 3`);
             core.setOutput('reason', count > 3 ? 'limit_exhausted' : 'ok');
       - name: Validate LiteLLM configuration
@@ -131,30 +146,57 @@ jobs:
           MODEL: litellm_ott/gpt-6-luna
           MENTIONS: /opencode,/oc
           SHARE: 'false'
+          IMPLEMENT_SPEC_BASE: ${{ github.event.repository.default_branch }}
         run: |
           set +e
-          timeout 35m .github/opencode-review/node_modules/.bin/opencode github run
+          PROMPT="$(node scripts/implement-spec-prompt.mjs)"
+          if [[ -n "$PROMPT" ]]; then
+            echo 'implement_spec=true' >> "$GITHUB_OUTPUT"
+            export IMPLEMENT_SPEC_CHECKPOINT="$GITHUB_WORKSPACE/.implement-spec-runtime/checkpoint.mjs"
+            if ! mkdir -p "$GITHUB_WORKSPACE/.implement-spec-runtime" ||
+               ! cp scripts/implement-spec-checkpoint.mjs "$IMPLEMENT_SPEC_CHECKPOINT" ||
+               ! cp scripts/implement-spec-snapshot.mjs "$RUNNER_TEMP/implement-spec-snapshot.mjs" ||
+               ! printf '\n/.implement-spec-runtime/\n' >> "$(git rev-parse --git-path info/exclude)"; then
+              echo 'reason=setup_failed' >> "$GITHUB_OUTPUT"
+              exit 1
+            fi
+            export PROMPT
+          else
+            unset PROMPT
+          fi
+          timeout --kill-after=10s 35m .github/opencode-review/node_modules/.bin/opencode github run
           status=$?
-          if [[ $status -eq 124 ]]; then
-            echo 'reason=timeout' >> "$GITHUB_OUTPUT"
+          if [[ $status -eq 124 || $status -eq 137 ]]; then
+            echo 'reason=timeout_or_killed' >> "$GITHUB_OUTPUT"
           elif [[ $status -ne 0 ]]; then
             echo 'reason=agent_failed' >> "$GITHUB_OUTPUT"
           else
             echo 'reason=ok' >> "$GITHUB_OUTPUT"
           fi
           exit "$status"
+      - name: Capture tracked unfinished changes after timeout
+        id: snapshot
+        if: always() && steps.agent.outputs.reason == 'timeout_or_killed' && steps.agent.outputs.implement_spec == 'true'
+        run: node "$RUNNER_TEMP/implement-spec-snapshot.mjs"
+      - name: Upload scanned unfinished changes
+        if: always() && steps.snapshot.outcome == 'success' && steps.snapshot.outputs.path != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: opencode-unfinished-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.snapshot.outputs.path }}
+          retention-days: 1
+          if-no-files-found: error
 
   report:
     needs: [authorize, opencode]
     if: >-
       always() && needs.authorize.outputs.allowed == 'true' &&
-      (github.event.pull_request.number || github.event.issue.pull_request) &&
-      needs.opencode.result != 'success' ||
-      (always() && needs.opencode.outputs.budget == 'limit_exhausted')
+      (needs.opencode.result != 'success' || needs.opencode.outputs.budget == 'limit_exhausted')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      pull-requests: write
+      issues: write
+      pull-requests: read
     steps:
       - name: Report outcome without a model
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
@@ -165,12 +207,14 @@ jobs:
           AGENT_REASON: ${{ needs.opencode.outputs.agent_reason }}
         with:
           script: |
-            const pr = context.payload.pull_request?.number || context.payload.issue.number;
-            const current = await github.rest.pulls.get({ ...context.repo, pull_number: pr });
+            const number = context.payload.pull_request?.number || context.payload.issue.number;
+            const isPr = !!(context.payload.pull_request || context.payload.issue?.pull_request);
+            const current = isPr ? await github.rest.pulls.get({ ...context.repo, pull_number: number }) : null;
             let reason = 'infra';
             if (process.env.BUDGET === 'limit_exhausted') reason = 'limit_exhausted';
-            else if (process.env.AGENT_REASON === 'timeout') reason = 'timeout';
+            else if (process.env.AGENT_REASON === 'timeout_or_killed') reason = 'timeout_or_killed';
             else if (process.env.AGENT === 'failure') reason = 'agent_failed';
             const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}/attempts/${context.runAttempt}`;
-            await github.rest.issues.createComment({ ...context.repo, issue_number: pr,
-              body: `Нужен человек: **${reason}**. Текущий head SHA: ${current.data.head.sha}. [Логи запуска](${url}). Неопределённую причину проверьте по логам.` });
+            const head = current ? ` Текущий head SHA: ${current.data.head.sha}.` : '';
+            await github.rest.issues.createComment({ ...context.repo, issue_number: number,
+              body: `Нужен человек: **${reason}**.${head} [Логи запуска](${url}). Неопределённую причину проверьте по логам.` });
