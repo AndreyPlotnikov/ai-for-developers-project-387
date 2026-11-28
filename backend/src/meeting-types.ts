@@ -161,6 +161,7 @@ function readMeetingType(row: Record<string, unknown>): MeetingType {
 function ensureAttemptSnapshotColumns(database: DatabaseSync) {
   const columns = database.prepare("PRAGMA table_info(meeting_type_attempts)").all();
   const existing = new Set(columns.map((column) => column.name));
+  let addedSnapshotColumn = false;
   for (const [name, type] of [
     ["meetingTypeName", "TEXT"],
     ["description", "TEXT"],
@@ -168,8 +169,24 @@ function ensureAttemptSnapshotColumns(database: DatabaseSync) {
   ]) {
     if (!existing.has(name)) {
       database.exec(`ALTER TABLE meeting_type_attempts ADD COLUMN ${name} ${type}`);
+      addedSnapshotColumn = true;
     }
   }
+  if (!addedSnapshotColumn) return;
+  database.exec(`
+    UPDATE meeting_type_attempts
+    SET meetingTypeName = (
+          SELECT name FROM meeting_types WHERE meeting_types.id = meeting_type_attempts.meetingTypeId
+        ),
+        description = (
+          SELECT description FROM meeting_types WHERE meeting_types.id = meeting_type_attempts.meetingTypeId
+        ),
+        durationMinutes = (
+          SELECT durationMinutes FROM meeting_types WHERE meeting_types.id = meeting_type_attempts.meetingTypeId
+        )
+    WHERE meetingTypeId IS NOT NULL
+      AND (meetingTypeName IS NULL OR durationMinutes IS NULL)
+  `);
 }
 
 export type MeetingTypeEnv = { Variables: { meetingTypes: MeetingTypes } };

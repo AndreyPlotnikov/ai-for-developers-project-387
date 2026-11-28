@@ -207,7 +207,7 @@ export const meetingTypesCreateBookingBodyGuestEmailRegExp = new RegExp('^[^@\\s
 
 export const MeetingTypesCreateBookingBody = zod.object({
   "startsAt": zod.iso.datetime({"offset":true}).describe('Выберите время встречи.'),
-  "expectedEndsAt": zod.iso.datetime({"offset":true}).describe('Ожидаемое время окончания выбранного слота; защищает от изменения длительности типа после выбора.'),
+  "expectedEndsAt": zod.iso.datetime({"offset":true}).optional().describe('Ожидаемое время окончания выбранного слота; защищает от изменения длительности типа после выбора.'),
   "guestName": zod.string().min(1).max(meetingTypesCreateBookingBodyGuestNameMax).describe('Введите имя длиной от 1 до 100 символов.'),
   "guestEmail": zod.string().max(meetingTypesCreateBookingBodyGuestEmailMax).regex(meetingTypesCreateBookingBodyGuestEmailRegExp).describe('Введите корректный email без пробельных символов длиной до 254 символов.')
 }).describe('Поля формы записи.')

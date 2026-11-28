@@ -124,7 +124,7 @@ export interface BookingInput {
   /** Выберите время встречи. */
   startsAt: string;
   /** Ожидаемое время окончания выбранного слота; защищает от изменения длительности типа после выбора. */
-  expectedEndsAt: string;
+  expectedEndsAt?: string;
   /**
      * Введите имя длиной от 1 до 100 символов.
      * @minLength 1

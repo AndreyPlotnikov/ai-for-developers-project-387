@@ -30,7 +30,7 @@ export const meetingTypesCreateBookingHandlers = factory.createHandlers(
     for (const field of fields) {
       if (result.error.issues.some((issue) => issue.path[0] === field)) {
         fieldErrors[field] =
-          MeetingTypesCreateBookingBody.shape[field].description ?? "Неверное значение";
+          MeetingTypesCreateBookingBody.shape[field]?.description ?? "Неверное значение";
       }
     }
     return c.json(

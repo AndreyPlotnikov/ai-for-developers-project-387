@@ -97,7 +97,11 @@ export function MeetingTypePage({
       )}
       <LoadStatus resource={meetingType} message="Не удалось загрузить тип встречи." />
       {(meetingType.data || initialAttempt) && (
-        <BookingCalendar meetingTypeId={id} initialAttempt={initialAttempt} />
+        <BookingCalendar
+          meetingTypeId={id}
+          initialAttempt={initialAttempt}
+          onConflict={meetingType.refresh}
+        />
       )}
     </section>
   );

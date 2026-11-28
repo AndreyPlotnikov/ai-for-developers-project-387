@@ -115,7 +115,9 @@ test("refreshes the selected slot and asks the guest to choose again after durat
   let bookings = 0;
   let durationChanged = false;
   await page.route(typePath, (route) =>
-    route.fulfill({ json: { id, name: "Знакомство", durationMinutes: 30 } }),
+    route.fulfill({
+      json: { id, name: "Знакомство", durationMinutes: durationChanged ? 45 : 30 },
+    }),
   );
   await page.route(`${typePath}/availability`, (route) =>
     route.fulfill({
@@ -162,7 +164,9 @@ test("refreshes the selected slot and asks the guest to choose again after durat
   await expect(page.getByRole("heading", { name: "Доступное время" })).toBeFocused();
   const refreshedSlot = page.getByRole("button", { name: "09:15" });
   await expect(refreshedSlot).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByText("45 мин", { exact: true })).toBeVisible();
   await refreshedSlot.click();
+  await expect(page.getByText("Вы выбрали время: 09:15–10:00")).toBeVisible();
   await page.getByRole("button", { name: "Подтвердить запись" }).click();
   await expect(page.getByRole("heading", { name: "Запись подтверждена" })).toBeFocused();
   expect(bookings).toBe(2);

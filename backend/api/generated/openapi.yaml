@@ -449,7 +449,6 @@ components:
       type: object
       required:
         - startsAt
-        - expectedEndsAt
         - guestName
         - guestEmail
       properties:

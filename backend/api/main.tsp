@@ -173,7 +173,7 @@ model BookingInput {
 
   /** Ожидаемое время окончания выбранного слота; защищает от изменения длительности типа после выбора. */
   @example(utcDateTime.fromISO("2026-02-02T06:45:00Z"))
-  expectedEndsAt: utcDateTime;
+  expectedEndsAt?: utcDateTime;
 
   /** Введите имя длиной от 1 до 100 символов. */
   @minLength(1)

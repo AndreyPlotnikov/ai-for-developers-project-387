@@ -572,6 +572,71 @@ test("creation replay and attempt check return the original type after it is edi
   });
 });
 
+test("migration snapshots a saved creation attempt from the pre-snapshot schema", async () => {
+  using database = new DatabaseSync(":memory:");
+  database.exec(`
+    CREATE TABLE meeting_types (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT,
+      durationMinutes INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE meeting_type_attempts (
+      id TEXT PRIMARY KEY,
+      meetingTypeId TEXT REFERENCES meeting_types(id)
+    ) STRICT;
+  `);
+  const attemptId = randomUUID();
+  const meetingTypeId = randomUUID();
+  database
+    .prepare(
+      "INSERT INTO meeting_types (id, name, description, durationMinutes) VALUES (?, ?, ?, ?)",
+    )
+    .run(meetingTypeId, "До обновления", "Исходное описание", 30);
+  database
+    .prepare("INSERT INTO meeting_type_attempts (id, meetingTypeId) VALUES (?, ?)")
+    .run(attemptId, meetingTypeId);
+
+  const app = createApp(database);
+  const edited = await app.request(`/api/meeting-types/${meetingTypeId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "После обновления", description: "Новое", durationMinutes: 45 }),
+  });
+  expect(edited.status).toBe(200);
+
+  const checked = await app.request(`/api/meeting-types/attempts/${attemptId}/check`, {
+    method: "POST",
+  });
+  expect(checked.status).toBe(200);
+  expect(await checked.json()).toEqual({
+    status: "saved",
+    meetingType: {
+      id: meetingTypeId,
+      name: "До обновления",
+      description: "Исходное описание",
+      durationMinutes: 30,
+    },
+  });
+
+  const replay = await app.request("/api/meeting-types", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": attemptId },
+    body: JSON.stringify({
+      name: "До обновления",
+      description: "Исходное описание",
+      durationMinutes: 30,
+    }),
+  });
+  expect(replay.status).toBe(201);
+  expect(await replay.json()).toEqual({
+    id: meetingTypeId,
+    name: "До обновления",
+    description: "Исходное описание",
+    durationMinutes: 30,
+  });
+});
+
 test("rejects a booking when the selected slot duration no longer matches the type", async () => {
   using database = new DatabaseSync(":memory:");
   const app = createApp(database, {

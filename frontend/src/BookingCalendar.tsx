@@ -18,9 +18,11 @@ type CalendarState = {
 export function BookingCalendar({
   meetingTypeId,
   initialAttempt,
+  onConflict: reloadMeetingType,
 }: {
   meetingTypeId: string;
   initialAttempt?: BookingAttempt;
+  onConflict: () => void;
 }) {
   const [calendar, setCalendar] = useState<CalendarState>({ status: "loading", revision: 0 });
   const [selectedSlot, setSelectedSlot] = useState<AvailabilitySlot>();
@@ -68,6 +70,11 @@ export function BookingCalendar({
     }));
   }
 
+  function refreshAfterConflict() {
+    refresh();
+    reloadMeetingType();
+  }
+
   const day = data?.days.find((day) => day.date === selectedDate);
   return (
     <>
@@ -80,6 +87,12 @@ export function BookingCalendar({
           Доступное время
         </h2>
         {data && <p>Часовой пояс владельца: {data.timeZone}</p>}
+        {selectedSlot && data && (
+          <p role="status">
+            Вы выбрали время: {formatSlotTime(selectedSlot.startsAt, data.timeZone)}–
+            {formatSlotTime(selectedSlot.endsAt, data.timeZone)}
+          </p>
+        )}
         <p className="calendar-status" role="status">
           {status === "loading" ? "Загрузка доступного времени…" : ""}
         </p>
@@ -163,7 +176,7 @@ export function BookingCalendar({
           startsAt={selectedSlot?.startsAt}
           expectedEndsAt={selectedSlot?.endsAt}
           ready={status === "ready"}
-          onConflict={() => refresh()}
+          onConflict={refreshAfterConflict}
           onConfirmed={() => setConfirmed(true)}
           onLock={setLocked}
           focusSlots={() => availabilityHeading.current?.focus()}

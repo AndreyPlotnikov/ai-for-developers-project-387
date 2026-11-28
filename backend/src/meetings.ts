@@ -69,7 +69,10 @@ export class Meetings {
           if (!meetingType) return { status: "not_found" };
           const startsAt = Temporal.Instant.from(input.startsAt).epochMilliseconds;
           const endsAt = startsAt + meetingType.durationMinutes * 60_000;
-          if (endsAt !== Temporal.Instant.from(input.expectedEndsAt).epochMilliseconds) {
+          if (
+            input.expectedEndsAt !== undefined &&
+            endsAt !== Temporal.Instant.from(input.expectedEndsAt).epochMilliseconds
+          ) {
             return { status: "duration_changed" };
           }
           if (!this.calendar.isAvailable(input.startsAt, meetingType.durationMinutes, this.now())) {

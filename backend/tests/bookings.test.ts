@@ -70,6 +70,26 @@ test("saves a booking and returns the original confirmation details", async () =
   });
 });
 
+test("accepts and replays a booking from a client that omits expectedEndsAt", async () => {
+  using database = new DatabaseSync(":memory:");
+  const app = createApp(database, options);
+  const id = await createType(app);
+  const key = randomUUID();
+  const legacyInput = {
+    startsAt: input.startsAt,
+    guestName: input.guestName,
+    guestEmail: input.guestEmail,
+  };
+
+  const saved = await book(app, id, legacyInput, key);
+  expect(saved.status).toBe(201);
+  const confirmation = await saved.json();
+
+  const replay = await book(app, id, legacyInput, key);
+  expect(replay.status).toBe(201);
+  expect(await replay.json()).toEqual(confirmation);
+});
+
 test.each([
   [{ guestName: " \t " }, "guestName"],
   [{ guestName: "я".repeat(101) }, "guestName"],
@@ -124,7 +144,8 @@ test.each([
   using database = new DatabaseSync(":memory:");
   const app = createApp(database, options);
   const id = await createType(app);
-  const conflict = await book(app, id, { ...input, startsAt });
+  const expectedEndsAt = new Date(Date.parse(startsAt) + 30 * 60_000).toISOString();
+  const conflict = await book(app, id, { ...input, startsAt, expectedEndsAt });
   expect(conflict.status).toBe(409);
   expect(await conflict.json()).toMatchObject({ code: "slot_unavailable" });
 });
@@ -141,7 +162,8 @@ test.each(["2026-11-01T05:00:00Z", "2026-11-01T06:00:00Z"])(
       now: () => new Date("2026-11-01T03:00:00Z"),
     });
     const id = await createType(app);
-    expect((await book(app, id, { ...input, startsAt })).status).toBe(409);
+    const expectedEndsAt = new Date(Date.parse(startsAt) + 30 * 60_000).toISOString();
+    expect((await book(app, id, { ...input, startsAt, expectedEndsAt })).status).toBe(409);
   },
 );
 
@@ -171,7 +193,9 @@ test("removes entirely and partially overlapping slots for all types and keeps t
     "2026-02-02T06:15:00Z",
     "2026-02-02T06:45:00Z",
   ]);
-  expect((await book(app, long)).status).toBe(409);
+  expect((await book(app, long, { ...input, expectedEndsAt: "2026-02-02T07:00:00Z" })).status).toBe(
+    409,
+  );
   expect(
     (
       await book(app, long, {
@@ -201,7 +225,7 @@ test("confirms exactly one of two concurrent intersecting bookings of different 
     bookingWorker(
       path,
       short,
-      { ...input, startsAt: "2026-02-02T06:30:00Z", expectedEndsAt: "2026-02-02T07:15:00Z" },
+      { ...input, startsAt: "2026-02-02T06:30:00Z", expectedEndsAt: "2026-02-02T06:45:00Z" },
       { start: start.buffer },
     ),
   ];
