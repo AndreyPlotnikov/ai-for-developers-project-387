@@ -196,7 +196,8 @@ jobs:
     timeout-minutes: 5
     permissions:
       issues: write
-      pull-requests: read
+      # Commenting on a PR through the issues API requires pull-requests: write.
+      pull-requests: write
     steps:
       - name: Report outcome without a model
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
