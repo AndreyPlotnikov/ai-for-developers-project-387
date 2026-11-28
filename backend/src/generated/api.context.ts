@@ -31,6 +31,11 @@ export type MeetingTypesGetMeetingTypeContext<E extends Env = any> = Context<E, 
  }, }, out: { param: {
  id: string,
  }, } }>
+export type MeetingTypesUpdateMeetingTypeContext<E extends Env = any> = Context<E, '/api/meeting-types/:id', { in: { param: {
+ id: string,
+ },json: MeetingTypeInput, }, out: { param: {
+ id: string,
+ },json: MeetingTypeInput, } }>
 export type MeetingTypesGetAvailabilityContext<E extends Env = any> = Context<E, '/api/meeting-types/:id/availability', { in: { param: {
  id: string,
  }, }, out: { param: {

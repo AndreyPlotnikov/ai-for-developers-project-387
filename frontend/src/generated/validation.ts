@@ -31,6 +31,25 @@ export const MeetingTypesCreateMeetingTypeBody = zod.object({
 
 
 /**
+ * Полностью заменить данные существующего типа встречи.
+ */
+export const meetingTypesUpdateMeetingTypeBodyNameMax = 100;
+
+export const meetingTypesUpdateMeetingTypeBodyDescriptionMax = 1000;
+
+export const meetingTypesUpdateMeetingTypeBodyDurationMinutesMin = 5;
+export const meetingTypesUpdateMeetingTypeBodyDurationMinutesMax = 480;
+
+
+
+export const MeetingTypesUpdateMeetingTypeBody = zod.object({
+  "name": zod.string().min(1).max(meetingTypesUpdateMeetingTypeBodyNameMax).describe('Введите название длиной от 1 до 100 символов без учёта пробелов по краям; края обрезаются до проверки длины.'),
+  "description": zod.string().max(meetingTypesUpdateMeetingTypeBodyDescriptionMax).optional().describe('Введите описание обычным текстом длиной до 1000 символов; края обрезаются до проверки лимита, пустое после обрезки считается отсутствующим.'),
+  "durationMinutes": zod.int().min(meetingTypesUpdateMeetingTypeBodyDurationMinutesMin).max(meetingTypesUpdateMeetingTypeBodyDurationMinutesMax).describe('Введите длительность в минутах целым числом от 5 до 480.')
+}).describe('Ввод для создания типа встречи.')
+
+
+/**
  * Сохранить запись на встречу или вернуть подтверждение уже сохранённой попытки.
  */
 export const MeetingTypesCreateBookingHeader = zod.object({
