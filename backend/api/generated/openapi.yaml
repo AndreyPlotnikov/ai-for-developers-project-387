@@ -181,6 +181,57 @@ paths:
                 $ref: '#/components/schemas/MeetingTypeNotFound'
       tags:
         - Meeting types
+    put:
+      operationId: MeetingTypes_updateMeetingType
+      description: Полностью заменить данные существующего типа встречи.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Идентификатор типа встречи.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetingType'
+              example:
+                id: 451f0834-690a-4312-8efb-ec573c057493
+                name: Консультация
+                durationMinutes: 45
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetingTypeValidationError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetingTypeNotFound'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetingTypeSaveError'
+      tags:
+        - Meeting types
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MeetingTypeInput'
+            example:
+              name: Консультация
+              durationMinutes: 45
+        description: Полные новые данные типа встречи.
   /api/meeting-types/{id}/availability:
     get:
       operationId: MeetingTypes_getAvailability
@@ -406,6 +457,11 @@ components:
           format: date-time
           description: Выберите время встречи.
           example: '2026-02-02T06:15:00Z'
+        expectedEndsAt:
+          type: string
+          format: date-time
+          description: Ожидаемое время окончания выбранного слота; защищает от изменения длительности типа после выбора.
+          example: '2026-02-02T06:45:00Z'
         guestName:
           type: string
           minLength: 1
@@ -534,12 +590,12 @@ components:
           type: string
           minLength: 1
           maxLength: 100
-          description: Введите название длиной от 1 до 100 символов без учёта пробелов по краям.
+          description: Введите название длиной от 1 до 100 символов без учёта пробелов по краям; края обрезаются до проверки длины.
           example: Консультация
         description:
           type: string
           maxLength: 1000
-          description: Введите описание обычным текстом длиной до 1000 символов.
+          description: Введите описание обычным текстом длиной до 1000 символов; края обрезаются до проверки лимита, пустое после обрезки считается отсутствующим.
           example: Обсудим вопросы по проекту.
         durationMinutes:
           type: integer
@@ -653,12 +709,12 @@ components:
           type: string
           minLength: 1
           maxLength: 100
-          description: Введите название длиной от 1 до 100 символов без учёта пробелов по краям.
+          description: Введите название длиной от 1 до 100 символов без учёта пробелов по краям; края обрезаются до проверки длины.
           example: Консультация
         description:
           type: string
           maxLength: 1000
-          description: Введите описание обычным текстом длиной до 1000 символов.
+          description: Введите описание обычным текстом длиной до 1000 символов; края обрезаются до проверки лимита, пустое после обрезки считается отсутствующим.
           example: Обсудим вопросы по проекту.
         durationMinutes:
           type: integer

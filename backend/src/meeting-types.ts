@@ -21,9 +21,13 @@ export class MeetingTypes {
 
       CREATE TABLE IF NOT EXISTS meeting_type_attempts (
         id TEXT PRIMARY KEY,
-        meetingTypeId TEXT REFERENCES meeting_types(id)
+        meetingTypeId TEXT REFERENCES meeting_types(id),
+        meetingTypeName TEXT,
+        description TEXT,
+        durationMinutes INTEGER
       ) STRICT;
     `);
+    ensureAttemptSnapshotColumns(database);
   }
 
   create(input: MeetingTypeInput, attemptId?: string): MeetingType | undefined {
@@ -33,9 +37,30 @@ export class MeetingTypes {
       if (existing) return existing.status === "saved" ? existing.meetingType : undefined;
       const meetingType = this.insert(input);
       this.database
-        .prepare("INSERT INTO meeting_type_attempts (id, meetingTypeId) VALUES (?, ?)")
-        .run(id, meetingType.id);
+        .prepare(
+          `INSERT INTO meeting_type_attempts
+             (id, meetingTypeId, meetingTypeName, description, durationMinutes)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          meetingType.id,
+          meetingType.name,
+          meetingType.description ?? null,
+          meetingType.durationMinutes,
+        );
       return meetingType;
+    });
+  }
+
+  update(id: string, input: MeetingTypeInput): MeetingType | undefined {
+    return withImmediateTransaction(this.database, () => {
+      const result = this.database
+        .prepare(
+          "UPDATE meeting_types SET name = ?, description = ?, durationMinutes = ? WHERE id = ?",
+        )
+        .run(input.name, input.description ?? null, input.durationMinutes, id);
+      return Number(result.changes) === 0 ? undefined : this.get(id);
     });
   }
 
@@ -60,13 +85,33 @@ export class MeetingTypes {
 
   private getAttempt(id: string): MeetingTypeAttemptResult | undefined {
     const row = this.database
-      .prepare("SELECT meetingTypeId FROM meeting_type_attempts WHERE id = ?")
+      .prepare(
+        `SELECT meetingTypeId, meetingTypeName, description, durationMinutes
+         FROM meeting_type_attempts WHERE id = ?`,
+      )
       .get(id);
     if (!row) return undefined;
     if (row.meetingTypeId === null) return { status: "not_saved" };
 
-    const meetingType = typeof row.meetingTypeId === "string" && this.get(row.meetingTypeId);
-    if (!meetingType) throw new Error("Invalid stored meeting type attempt");
+    const { meetingTypeId, meetingTypeName, description, durationMinutes } = row;
+    if (
+      typeof meetingTypeId !== "string" ||
+      typeof meetingTypeName !== "string" ||
+      (description !== null && typeof description !== "string") ||
+      typeof durationMinutes !== "number"
+    ) {
+      if (typeof meetingTypeId === "string") {
+        const legacyMeetingType = this.get(meetingTypeId);
+        if (legacyMeetingType) return { status: "saved", meetingType: legacyMeetingType };
+      }
+      throw new Error("Invalid stored meeting type attempt");
+    }
+    const meetingType: MeetingType = {
+      id: meetingTypeId,
+      name: meetingTypeName,
+      description: description ?? undefined,
+      durationMinutes,
+    };
     return { status: "saved", meetingType };
   }
 
@@ -111,6 +156,45 @@ function readMeetingType(row: Record<string, unknown>): MeetingType {
     throw new Error("Invalid stored meeting type");
   }
   return { id, name, description: description ?? undefined, durationMinutes };
+}
+
+function ensureAttemptSnapshotColumns(database: DatabaseSync) {
+  const columns = database.prepare("PRAGMA table_info(meeting_type_attempts)").all();
+  const existing = new Set(columns.map((column) => column.name));
+  for (const [name, type] of [
+    ["meetingTypeName", "TEXT"],
+    ["description", "TEXT"],
+    ["durationMinutes", "INTEGER"],
+  ]) {
+    if (!existing.has(name)) {
+      database.exec(`ALTER TABLE meeting_type_attempts ADD COLUMN ${name} ${type}`);
+    }
+  }
+  // Fill empty snapshots on every start: a previous start may have added the
+  // columns and stopped before this update. Write only when needed, so a
+  // read-only database still opens.
+  const unfilled = database
+    .prepare(
+      `SELECT 1 FROM meeting_type_attempts
+       WHERE meetingTypeId IS NOT NULL AND (meetingTypeName IS NULL OR durationMinutes IS NULL)
+       LIMIT 1`,
+    )
+    .get();
+  if (!unfilled) return;
+  database.exec(`
+    UPDATE meeting_type_attempts
+    SET meetingTypeName = (
+          SELECT name FROM meeting_types WHERE meeting_types.id = meeting_type_attempts.meetingTypeId
+        ),
+        description = (
+          SELECT description FROM meeting_types WHERE meeting_types.id = meeting_type_attempts.meetingTypeId
+        ),
+        durationMinutes = (
+          SELECT durationMinutes FROM meeting_types WHERE meeting_types.id = meeting_type_attempts.meetingTypeId
+        )
+    WHERE meetingTypeId IS NOT NULL
+      AND (meetingTypeName IS NULL OR durationMinutes IS NULL)
+  `);
 }
 
 export type MeetingTypeEnv = { Variables: { meetingTypes: MeetingTypes } };

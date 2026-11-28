@@ -123,6 +123,8 @@ export interface BookingAttemptUnknown {
 export interface BookingInput {
   /** Выберите время встречи. */
   startsAt: string;
+  /** Ожидаемое время окончания выбранного слота; защищает от изменения длительности типа после выбора. */
+  expectedEndsAt?: string;
   /**
      * Введите имя длиной от 1 до 100 символов.
      * @minLength 1
@@ -197,13 +199,13 @@ export interface MeetingType {
   /** Уникальный идентификатор для прямой ссылки. */
   id: string;
   /**
-     * Введите название длиной от 1 до 100 символов без учёта пробелов по краям.
+     * Введите название длиной от 1 до 100 символов без учёта пробелов по краям; края обрезаются до проверки длины.
      * @minLength 1
      * @maxLength 100
      */
   name: string;
   /**
-     * Введите описание обычным текстом длиной до 1000 символов.
+     * Введите описание обычным текстом длиной до 1000 символов; края обрезаются до проверки лимита, пустое после обрезки считается отсутствующим.
      * @maxLength 1000
      */
   description?: string;
@@ -312,13 +314,13 @@ export interface MeetingTypeCatalog {
  */
 export interface MeetingTypeInput {
   /**
-     * Введите название длиной от 1 до 100 символов без учёта пробелов по краям.
+     * Введите название длиной от 1 до 100 символов без учёта пробелов по краям; края обрезаются до проверки длины.
      * @minLength 1
      * @maxLength 100
      */
   name: string;
   /**
-     * Введите описание обычным текстом длиной до 1000 символов.
+     * Введите описание обычным текстом длиной до 1000 символов; края обрезаются до проверки лимита, пустое после обрезки считается отсутствующим.
      * @maxLength 1000
      */
   description?: string;
@@ -694,6 +696,81 @@ export const meetingTypesGetMeetingType = async (id: string, options?: RequestIn
 
   const data: meetingTypesGetMeetingTypeResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as meetingTypesGetMeetingTypeResponse
+}
+
+
+
+export type meetingTypesUpdateMeetingTypeResponse200 = {
+  data: MeetingType
+  status: 200
+}
+
+export type meetingTypesUpdateMeetingTypeResponse400 = {
+  data: MeetingTypeValidationError
+  status: 400
+}
+
+export type meetingTypesUpdateMeetingTypeResponse404 = {
+  data: MeetingTypeNotFound
+  status: 404
+}
+
+export type meetingTypesUpdateMeetingTypeResponse503 = {
+  data: MeetingTypeSaveError
+  status: 503
+}
+
+export type meetingTypesUpdateMeetingTypeResponseSuccess = (meetingTypesUpdateMeetingTypeResponse200) & {
+  headers: Headers;
+};
+export type meetingTypesUpdateMeetingTypeResponseError = (meetingTypesUpdateMeetingTypeResponse400 | meetingTypesUpdateMeetingTypeResponse404 | meetingTypesUpdateMeetingTypeResponse503) & {
+  headers: Headers;
+};
+
+export type meetingTypesUpdateMeetingTypeResponse = (meetingTypesUpdateMeetingTypeResponseSuccess | meetingTypesUpdateMeetingTypeResponseError)
+
+export const getMeetingTypesUpdateMeetingTypeUrl = (id: string,) => {
+
+
+
+
+  return `/api/meeting-types/${id}`
+}
+
+/**
+ * Полностью заменить данные существующего типа встречи.
+ */
+export const meetingTypesUpdateMeetingType = async (id: string,
+    meetingTypeInput: MeetingTypeInput, options?: RequestInit): Promise<meetingTypesUpdateMeetingTypeResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getMeetingTypesUpdateMeetingTypeUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(meetingTypeInput)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: meetingTypesUpdateMeetingTypeResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as meetingTypesUpdateMeetingTypeResponse
 }
 
 

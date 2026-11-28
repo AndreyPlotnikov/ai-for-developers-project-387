@@ -22,6 +22,7 @@ if (frontendDist) {
     "/book/:id",
     "/admin/meeting-types",
     "/admin/meeting-types/new",
+    "/admin/meeting-types/:id/edit",
     "/admin/meetings",
   ];
   app.on(["GET", "HEAD"], "/assets/*", serveStatic({ root: frontendDist }));

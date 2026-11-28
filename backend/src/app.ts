@@ -35,9 +35,9 @@ export function createApp(database: DatabaseSync, options: AppOptions = {}) {
       if (error instanceof HTTPException) {
         if (
           error.status === 400 &&
-          c.req.method === "POST" &&
-          (c.req.path === "/api/meeting-types" ||
-            /^\/api\/meeting-types\/[^/]+\/bookings$/.test(c.req.path))
+          ((c.req.method === "POST" && c.req.path === "/api/meeting-types") ||
+            (c.req.method === "PUT" && /^\/api\/meeting-types\/[^/]+$/.test(c.req.path)) ||
+            (c.req.method === "POST" && /^\/api\/meeting-types\/[^/]+\/bookings$/.test(c.req.path)))
         ) {
           return c.json({ fieldErrors: {}, message: "Некорректное тело запроса" }, 400);
         }

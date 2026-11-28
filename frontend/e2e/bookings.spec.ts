@@ -48,6 +48,7 @@ test("announces validation and a slot conflict, preserves the form, and focuses 
       conflicted = true;
       expect(route.request().postDataJSON()).toEqual({
         startsAt,
+        expectedEndsAt: slots[0].endsAt,
         guestName: "Алекс",
         guestEmail: "a@b.c",
       });
@@ -61,6 +62,7 @@ test("announces validation and a slot conflict, preserves the form, and focuses 
     }
     expect(route.request().postDataJSON()).toEqual({
       startsAt: secondStart,
+      expectedEndsAt: slots[1].endsAt,
       guestName: "Алекс",
       guestEmail: "a@b.c",
     });
@@ -105,6 +107,146 @@ test("announces validation and a slot conflict, preserves the form, and focuses 
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   expect(accessibility.violations).toEqual([]);
+});
+
+test("refreshes the meeting type and slot duration when the guest updates availability", async ({
+  page,
+}) => {
+  let durationChanged = false;
+  await page.route(typePath, (route) =>
+    route.fulfill({
+      json: {
+        id,
+        name: durationChanged ? "Расширенная встреча" : "Знакомство",
+        durationMinutes: durationChanged ? 45 : 30,
+      },
+    }),
+  );
+  await page.route(`${typePath}/availability`, (route) =>
+    route.fulfill({
+      json: {
+        timeZone,
+        days: [
+          {
+            date: "2026-02-02",
+            slots: durationChanged
+              ? [{ startsAt, endsAt: "2026-02-02T07:00:00Z" }, slots[1]]
+              : slots,
+          },
+        ],
+      },
+    }),
+  );
+
+  await page.goto(pagePath);
+  await expect(page.getByRole("heading", { name: "Знакомство" })).toBeVisible();
+  await expect(page.getByText("30 мин", { exact: true })).toBeVisible();
+  durationChanged = true;
+  await page.getByRole("button", { name: "Обновить доступное время" }).click();
+
+  await expect(page.getByRole("heading", { name: "Расширенная встреча" })).toBeVisible();
+  await expect(page.getByText("45 мин", { exact: true })).toBeVisible();
+  const refreshedSlot = page.getByRole("button", { name: "09:15" });
+  await refreshedSlot.click();
+  await expect(page.getByText("Вы выбрали время: 09:15–10:00")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Подтвердить запись" })).toBeVisible();
+});
+
+test("blocks booking while the meeting type and slots show different durations", async ({
+  page,
+}) => {
+  // The type was loaded before the owner's edit, the slots after it.
+  let typeRefreshed = false;
+  await page.route(typePath, (route) =>
+    route.fulfill({ json: { id, name: "Знакомство", durationMinutes: typeRefreshed ? 45 : 30 } }),
+  );
+  await page.route(`${typePath}/availability`, (route) =>
+    route.fulfill({
+      json: {
+        timeZone,
+        days: [{ date: "2026-02-02", slots: [{ startsAt, endsAt: "2026-02-02T07:00:00Z" }] }],
+      },
+    }),
+  );
+
+  await page.goto(pagePath);
+  await expect(page.getByText("30 мин", { exact: true })).toBeVisible();
+  const outdated = page
+    .getByRole("alert")
+    .filter({ hasText: "Сведения о типе встречи изменились. Обновите доступное время." });
+  await expect(outdated).toBeVisible();
+  await expect(page.getByRole("button", { name: "09:15" })).toBeDisabled();
+
+  typeRefreshed = true;
+  await page.getByRole("button", { name: "Обновить доступное время" }).click();
+  await expect(page.getByText("45 мин", { exact: true })).toBeVisible();
+  await expect(outdated).toHaveCount(0);
+  await page.getByRole("button", { name: "09:15" }).click();
+  await expect(page.getByText("Вы выбрали время: 09:15–10:00")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Подтвердить запись" })).toBeEnabled();
+});
+
+test("refreshes the selected slot and asks the guest to choose again after duration changes", async ({
+  page,
+}) => {
+  let bookings = 0;
+  let durationChanged = false;
+  await page.route(typePath, (route) =>
+    route.fulfill({
+      json: { id, name: "Знакомство", durationMinutes: durationChanged ? 45 : 30 },
+    }),
+  );
+  await page.route(`${typePath}/availability`, (route) =>
+    route.fulfill({
+      json: {
+        timeZone,
+        days: [
+          {
+            date: "2026-02-02",
+            slots: durationChanged
+              ? [{ startsAt, endsAt: "2026-02-02T07:00:00Z" }, slots[1]]
+              : slots,
+          },
+        ],
+      },
+    }),
+  );
+  await page.route(`${typePath}/bookings`, (route) => {
+    const request = route.request().postDataJSON();
+    if (bookings++ === 0) {
+      expect(request).toMatchObject({ startsAt, expectedEndsAt: slots[0].endsAt });
+      durationChanged = true;
+      return route.fulfill({
+        status: 409,
+        json: {
+          code: "slot_unavailable",
+          message: "Длительность встречи изменилась после выбора времени. Выберите слот заново.",
+        },
+      });
+    }
+    expect(request).toMatchObject({ startsAt, expectedEndsAt: "2026-02-02T07:00:00Z" });
+    return route.fulfill({
+      status: 201,
+      json: { ...confirmation, startsAt, endsAt: request.expectedEndsAt },
+    });
+  });
+
+  await page.goto(pagePath);
+  await page.getByRole("button", { name: "09:15" }).click();
+  await page.getByRole("textbox", { name: "Имя" }).fill("Алекс");
+  await page.getByRole("textbox", { name: "Email" }).fill("a@b.c");
+  await page.getByRole("button", { name: "Подтвердить запись" }).click();
+
+  await expect(page.getByRole("alert")).toContainText("Длительность встречи изменилась");
+  await expect(page.getByRole("heading", { name: "Доступное время" })).toBeFocused();
+  const refreshedSlot = page.getByRole("button", { name: "09:15" });
+  await expect(refreshedSlot).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByText("45 мин", { exact: true })).toBeVisible();
+  await refreshedSlot.click();
+  await expect(page.getByText("Вы выбрали время: 09:15–10:00")).toBeVisible();
+  await page.getByRole("button", { name: "Подтвердить запись" }).click();
+  await expect(page.getByRole("heading", { name: "Запись подтверждена" })).toBeFocused();
+  expect(bookings).toBe(2);
 });
 
 test("reopens the browser on another booking page and recovers the original confirmation", async ({
@@ -174,6 +316,7 @@ test("keeps the guest's details through failed checks and asks for a new slot af
     expect(key).not.toBe(originalKey);
     expect(route.request().postDataJSON()).toEqual({
       startsAt: secondStart,
+      expectedEndsAt: slots[1].endsAt,
       guestName: "Алекс",
       guestEmail: "a@b.c",
     });

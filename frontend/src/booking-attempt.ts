@@ -5,6 +5,7 @@ const attemptSchema = z.object({
   id: z.uuid(),
   meetingTypeId: z.string().min(1),
   startsAt: z.iso.datetime(),
+  expectedEndsAt: z.iso.datetime().optional(),
   values: z.object({ guestName: z.string(), guestEmail: z.string() }),
 });
 

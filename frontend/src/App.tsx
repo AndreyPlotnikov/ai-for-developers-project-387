@@ -1,6 +1,7 @@
 import "./App.css";
 import { useState } from "react";
 import { readBookingAttempt } from "./booking-attempt";
+import { EditMeetingType } from "./EditMeetingType";
 import { MeetingTypePage, MeetingTypesPage } from "./MeetingTypes";
 import { NewMeetingType } from "./NewMeetingType";
 import { UpcomingMeetingsPage } from "./UpcomingMeetings";
@@ -9,6 +10,7 @@ export default function App() {
   const [attempt] = useState(readBookingAttempt);
   const path = window.location.pathname.replace(/\/$/, "");
   const detail = /^\/book\/([^/]+)$/.exec(path);
+  const editMeetingType = /^\/admin\/meeting-types\/([^/]+)\/edit$/.exec(path);
   let page = <Home />;
   if (path === "/book") page = <MeetingTypesPage />;
   if (detail) page = <MeetingTypePage id={detail[1]} />;
@@ -17,6 +19,7 @@ export default function App() {
   }
   if (path === "/admin/meeting-types") page = <MeetingTypesPage ownerView />;
   if (path === "/admin/meeting-types/new") page = <NewMeetingType />;
+  if (editMeetingType) page = <EditMeetingType id={decodeURIComponent(editMeetingType[1])} />;
   if (path === "/admin/meetings") page = <UpcomingMeetingsPage />;
 
   return (

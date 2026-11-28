@@ -18,6 +18,7 @@ export function BookingForm({
   meetingTypeId,
   initialAttempt,
   startsAt,
+  expectedEndsAt,
   ready,
   onConflict,
   onConfirmed,
@@ -27,6 +28,7 @@ export function BookingForm({
   meetingTypeId: string;
   initialAttempt?: BookingAttempt;
   startsAt?: string;
+  expectedEndsAt?: string;
   ready: boolean;
   onConflict: () => void;
   onConfirmed: () => void;
@@ -155,6 +157,7 @@ export function BookingForm({
     if (attempt.current || preparing.current || !ready) return;
     const result = MeetingTypesCreateBookingBody.safeParse({
       startsAt,
+      expectedEndsAt,
       guestName: values.guestName.trim(),
       guestEmail: values.guestEmail.trim(),
     });
@@ -178,6 +181,7 @@ export function BookingForm({
         id: window.crypto.randomUUID(),
         meetingTypeId,
         startsAt: result.data.startsAt,
+        expectedEndsAt: result.data.expectedEndsAt,
         values,
       };
       if (!(await claimBookingAttempt(current))) {

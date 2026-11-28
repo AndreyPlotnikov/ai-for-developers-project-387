@@ -12,6 +12,7 @@ import type { MeetingType, MeetingTypeAvailability } from "../src/generated/api.
 const options = { environment: {}, now: () => new Date("2026-02-02T06:00:00Z") };
 const input = {
   startsAt: "2026-02-02T06:15:00Z",
+  expectedEndsAt: "2026-02-02T06:45:00Z",
   guestName: "  Алекс  ",
   guestEmail: "a@b.c",
 };
@@ -35,6 +36,16 @@ function book(
   key: string = randomUUID(),
 ) {
   return app.request(bookingPath(id), bookingRequest(values, key));
+}
+
+// "Slot taken" and "duration changed" share 409 slot_unavailable. Asserting the
+// message makes a test fail when a different check rejects the booking.
+async function expectSlotTaken(response: Response) {
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({
+    code: "slot_unavailable",
+    message: "Выбранное время больше недоступно. Выберите другой слот.",
+  });
 }
 
 function bookingPath(id: string) {
@@ -69,6 +80,26 @@ test("saves a booking and returns the original confirmation details", async () =
   });
 });
 
+test("accepts and replays a booking from a client that omits expectedEndsAt", async () => {
+  using database = new DatabaseSync(":memory:");
+  const app = createApp(database, options);
+  const id = await createType(app);
+  const key = randomUUID();
+  const legacyInput = {
+    startsAt: input.startsAt,
+    guestName: input.guestName,
+    guestEmail: input.guestEmail,
+  };
+
+  const saved = await book(app, id, legacyInput, key);
+  expect(saved.status).toBe(201);
+  const confirmation = await saved.json();
+
+  const replay = await book(app, id, legacyInput, key);
+  expect(replay.status).toBe(201);
+  expect(await replay.json()).toEqual(confirmation);
+});
+
 test.each([
   [{ guestName: " \t " }, "guestName"],
   [{ guestName: "я".repeat(101) }, "guestName"],
@@ -86,6 +117,7 @@ test.each([
   [{ guestEmail: `${"a".repeat(251)}@b.c` }, "guestEmail"],
   [{ guestEmail: undefined }, "guestEmail"],
   [{ startsAt: "malformed" }, "startsAt"],
+  [{ expectedEndsAt: "malformed" }, "expectedEndsAt"],
 ])("rejects invalid booking input %j before reserving the slot", async (values, field) => {
   using database = new DatabaseSync(":memory:");
   const app = createApp(database, options);
@@ -122,9 +154,8 @@ test.each([
   using database = new DatabaseSync(":memory:");
   const app = createApp(database, options);
   const id = await createType(app);
-  const conflict = await book(app, id, { ...input, startsAt });
-  expect(conflict.status).toBe(409);
-  expect(await conflict.json()).toMatchObject({ code: "slot_unavailable" });
+  const expectedEndsAt = new Date(Date.parse(startsAt) + 30 * 60_000).toISOString();
+  await expectSlotTaken(await book(app, id, { ...input, startsAt, expectedEndsAt }));
 });
 
 test.each(["2026-11-01T05:00:00Z", "2026-11-01T06:00:00Z"])(
@@ -139,7 +170,8 @@ test.each(["2026-11-01T05:00:00Z", "2026-11-01T06:00:00Z"])(
       now: () => new Date("2026-11-01T03:00:00Z"),
     });
     const id = await createType(app);
-    expect((await book(app, id, { ...input, startsAt })).status).toBe(409);
+    const expectedEndsAt = new Date(Date.parse(startsAt) + 30 * 60_000).toISOString();
+    await expectSlotTaken(await book(app, id, { ...input, startsAt, expectedEndsAt }));
   },
 );
 
@@ -156,9 +188,10 @@ test("removes entirely and partially overlapping slots for all types and keeps t
   const long = await createType(app, 45);
   const short = await createType(app, 15);
   const startsAt = "2026-02-02T06:30:00Z";
+  const shortSlot = { ...input, startsAt, expectedEndsAt: "2026-02-02T06:45:00Z" };
   expect(await firstDayStarts(app, short)).toContain(startsAt);
   expect(await firstDayStarts(app, long)).toContain(startsAt);
-  expect((await book(app, short, { ...input, startsAt })).status).toBe(201);
+  expect((await book(app, short, shortSlot)).status).toBe(201);
 
   expect((await firstDayStarts(app, long)).slice(0, 2)).toEqual([
     "2026-02-02T06:45:00Z",
@@ -168,8 +201,18 @@ test("removes entirely and partially overlapping slots for all types and keeps t
     "2026-02-02T06:15:00Z",
     "2026-02-02T06:45:00Z",
   ]);
-  expect((await book(app, long)).status).toBe(409);
-  expect((await book(app, long, { ...input, startsAt: "2026-02-02T06:45:00Z" })).status).toBe(201);
+  await expectSlotTaken(
+    await book(app, long, { ...input, expectedEndsAt: "2026-02-02T07:00:00Z" }),
+  );
+  expect(
+    (
+      await book(app, long, {
+        ...input,
+        startsAt: "2026-02-02T06:45:00Z",
+        expectedEndsAt: "2026-02-02T07:30:00Z",
+      })
+    ).status,
+  ).toBe(201);
 });
 
 test("confirms exactly one of two concurrent intersecting bookings of different types", async () => {
@@ -181,11 +224,16 @@ test("confirms exactly one of two concurrent intersecting bookings of different 
   const short = await createType(app, 15);
   const start = bookingSignal();
   const workers = [
-    bookingWorker(path, long, input, { start: start.buffer }),
+    bookingWorker(
+      path,
+      long,
+      { ...input, expectedEndsAt: "2026-02-02T07:00:00Z" },
+      { start: start.buffer },
+    ),
     bookingWorker(
       path,
       short,
-      { ...input, startsAt: "2026-02-02T06:30:00Z" },
+      { ...input, startsAt: "2026-02-02T06:30:00Z", expectedEndsAt: "2026-02-02T06:45:00Z" },
       { start: start.buffer },
     ),
   ];
@@ -210,8 +258,17 @@ test("reports an unknown outcome while SQLite is busy and rejects an overlap on 
   const long = await createType(app, 45);
   const short = await createType(app, 15);
   const releaseLock = bookingSignal();
-  const worker = bookingWorker(path, long, input, { releaseLock: releaseLock.buffer });
-  const shortInput = { ...input, startsAt: "2026-02-02T06:30:00Z" };
+  const worker = bookingWorker(
+    path,
+    long,
+    { ...input, expectedEndsAt: "2026-02-02T07:00:00Z" },
+    { releaseLock: releaseLock.buffer },
+  );
+  const shortInput = {
+    ...input,
+    startsAt: "2026-02-02T06:30:00Z",
+    expectedEndsAt: "2026-02-02T06:45:00Z",
+  };
   const key = randomUUID();
   try {
     expect(await once(worker, "message")).toEqual(["validating"]);
@@ -223,9 +280,7 @@ test("reports an unknown outcome while SQLite is busy and rejects an overlap on 
     signalBookingWorkers(releaseLock);
     expect(await saved).toEqual([201]);
 
-    const rejected = await book(app, short, shortInput, key);
-    expect(rejected.status).toBe(409);
-    expect(await rejected.json()).toMatchObject({ code: "slot_unavailable" });
+    await expectSlotTaken(await book(app, short, shortInput, key));
   } finally {
     await worker.terminate();
   }
@@ -279,7 +334,7 @@ test("replays the original booking after restart and a schedule change", async (
   const replay = await book(app, id, input, key.toUpperCase());
   expect(replay.status).toBe(201);
   expect(await replay.json()).toEqual(confirmation);
-  expect((await book(app, id)).status).toBe(409);
+  await expectSlotTaken(await book(app, id));
   expect(await firstDayStarts(createApp(database, options), id)).not.toContain(input.startsAt);
 });
 

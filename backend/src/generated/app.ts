@@ -11,6 +11,7 @@ import { meetingTypesCreateMeetingTypeHandlers } from '../handlers/meetingTypesC
 import { meetingTypesCheckMeetingTypeAttemptHandlers } from '../handlers/meetingTypesCheckMeetingTypeAttempt.js';
 import { meetingTypesCheckBookingAttemptHandlers } from '../handlers/meetingTypesCheckBookingAttempt.js';
 import { meetingTypesGetMeetingTypeHandlers } from '../handlers/meetingTypesGetMeetingType.js';
+import { meetingTypesUpdateMeetingTypeHandlers } from '../handlers/meetingTypesUpdateMeetingType.js';
 import { meetingTypesGetAvailabilityHandlers } from '../handlers/meetingTypesGetAvailability.js';
 import { meetingTypesCreateBookingHandlers } from '../handlers/meetingTypesCreateBooking.js';
 import { listUpcomingMeetingsHandlers } from '../handlers/listUpcomingMeetings.js';
@@ -22,6 +23,7 @@ const app = new Hono()
   .post('/api/meeting-types/attempts/:attemptId/check', ...meetingTypesCheckMeetingTypeAttemptHandlers)
   .post('/api/meeting-types/booking-attempts/:attemptId/check', ...meetingTypesCheckBookingAttemptHandlers)
   .get('/api/meeting-types/:id', ...meetingTypesGetMeetingTypeHandlers)
+  .put('/api/meeting-types/:id', ...meetingTypesUpdateMeetingTypeHandlers)
   .get('/api/meeting-types/:id/availability', ...meetingTypesGetAvailabilityHandlers)
   .post('/api/meeting-types/:id/bookings', ...meetingTypesCreateBookingHandlers)
   .get('/api/owner/meetings', ...listUpcomingMeetingsHandlers)

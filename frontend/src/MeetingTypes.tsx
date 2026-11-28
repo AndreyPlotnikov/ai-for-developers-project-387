@@ -51,6 +51,11 @@ export function MeetingTypesPage({ ownerView = false }: { ownerView?: boolean })
                 </a>
               </h3>
               <MeetingTypeDetails meetingType={meetingType} />
+              {ownerView && (
+                <a className="primary-button" href={editMeetingTypePath(meetingType.id)}>
+                  Редактировать
+                </a>
+              )}
             </li>
           ))}
         </ul>
@@ -92,7 +97,12 @@ export function MeetingTypePage({
       )}
       <LoadStatus resource={meetingType} message="Не удалось загрузить тип встречи." />
       {(meetingType.data || initialAttempt) && (
-        <BookingCalendar meetingTypeId={id} initialAttempt={initialAttempt} />
+        <BookingCalendar
+          meetingTypeId={id}
+          initialAttempt={initialAttempt}
+          durationMinutes={meetingType.data?.durationMinutes}
+          onRefresh={meetingType.refresh}
+        />
       )}
     </section>
   );
@@ -109,4 +119,8 @@ function MeetingTypeDetails({ meetingType }: { meetingType: MeetingType }) {
 
 export function meetingTypePath(id: string) {
   return `/book/${encodeURIComponent(id)}`;
+}
+
+function editMeetingTypePath(id: string) {
+  return `/admin/meeting-types/${encodeURIComponent(id)}/edit`;
 }

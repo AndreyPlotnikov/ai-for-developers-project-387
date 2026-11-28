@@ -25,7 +25,12 @@ async function createBooking(
   const booking = await app.request(`/api/meeting-types/${id}/bookings`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "Idempotency-Key": randomUUID() },
-    body: JSON.stringify({ startsAt, guestName, guestEmail }),
+    body: JSON.stringify({
+      startsAt,
+      expectedEndsAt: new Date(Date.parse(startsAt) + durationMinutes * 60_000).toISOString(),
+      guestName,
+      guestEmail,
+    }),
   });
   expect(booking.status).toBe(201);
   const meeting: Meeting = await booking.json();
