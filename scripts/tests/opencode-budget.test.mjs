@@ -100,6 +100,7 @@ test('reports an exhausted PR budget with the head SHA', async () => {
 });
 
 test('reports a cancelled run as cancelled, not infra', async () => {
+  assert.match(workflow, /name: Report outcome without a model[\s\S]*?\n {10}RESULT: \$\{\{ needs\.opencode\.result \}\}\n/);
   const comment = await report({ issue: { number: 21 } }, { RESULT: 'cancelled', SETUP: 'success', AGENT: 'cancelled' });
   assert.match(comment.body, /\*\*cancelled\*\*/);
 });
