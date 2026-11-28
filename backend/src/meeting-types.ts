@@ -39,6 +39,17 @@ export class MeetingTypes {
     });
   }
 
+  update(id: string, input: MeetingTypeInput): MeetingType | undefined {
+    return withImmediateTransaction(this.database, () => {
+      const result = this.database
+        .prepare(
+          "UPDATE meeting_types SET name = ?, description = ?, durationMinutes = ? WHERE id = ?",
+        )
+        .run(input.name, input.description ?? null, input.durationMinutes, id);
+      return Number(result.changes) === 0 ? undefined : this.get(id);
+    });
+  }
+
   checkAttempt(attemptId: string): MeetingTypeAttemptResult {
     return this.withAttempt(attemptId, (id, existing) => {
       if (existing) return existing;

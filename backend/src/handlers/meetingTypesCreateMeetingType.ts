@@ -6,7 +6,6 @@
  * OpenAPI spec version: 0.0.0
  */
 import { createFactory } from "hono/factory";
-import { z } from "zod";
 import { zValidator } from "../generated/api.validator.js";
 import type { MeetingTypesCreateMeetingTypeContext } from "../generated/api.context.js";
 import {
@@ -14,29 +13,18 @@ import {
   MeetingTypesCreateMeetingTypeHeader,
 } from "../generated/api.zod.js";
 import type { MeetingTypeEnv } from "../meeting-types.js";
+import { meetingTypeFieldErrors, normalizedMeetingTypeInput } from "../meeting-type-input.js";
 
 const factory = createFactory<MeetingTypeEnv>();
-const normalizedInput = MeetingTypesCreateMeetingTypeBody.extend({
-  name: z.string().trim().pipe(MeetingTypesCreateMeetingTypeBody.shape.name),
-  description: z
-    .string()
-    .trim()
-    .pipe(MeetingTypesCreateMeetingTypeBody.shape.description.unwrap())
-    .transform((description) => description || undefined)
-    .optional(),
-});
 export const meetingTypesCreateMeetingTypeHandlers = factory.createHandlers(
-  zValidator("json", normalizedInput, (result, c) => {
+  zValidator("json", normalizedMeetingTypeInput(MeetingTypesCreateMeetingTypeBody), (result, c) => {
     if (result.success) return;
-    const fieldErrors: Record<string, string> = {};
-    for (const issue of result.error.issues) {
-      const field = issue.path[0];
-      if (field === "name" || field === "description" || field === "durationMinutes") {
-        fieldErrors[field] =
-          MeetingTypesCreateMeetingTypeBody.shape[field].description ?? "Неверное значение";
-      }
-    }
-    return c.json({ fieldErrors }, 400);
+    return c.json(
+      {
+        fieldErrors: meetingTypeFieldErrors(result.error.issues, MeetingTypesCreateMeetingTypeBody),
+      },
+      400,
+    );
   }),
   async (c: MeetingTypesCreateMeetingTypeContext<MeetingTypeEnv>) => {
     const headers = MeetingTypesCreateMeetingTypeHeader.safeParse({

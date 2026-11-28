@@ -144,6 +144,303 @@ test("returns a not-found response for an unknown meeting type", async () => {
   expect(await response.json()).toEqual({ message: "Тип встречи не найден" });
 });
 
+test("replaces an existing type and exposes the saved values through every read after restart", async () => {
+  using directory = mkdtempDisposableSync(join(tmpdir(), "call-calendar-update-"));
+  const path = join(directory.path, "calendar.sqlite");
+  let id: string;
+  let updated: unknown;
+  {
+    using database = new DatabaseSync(path);
+    const app = createApp(database);
+    const created = await app.request("/api/meeting-types", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Старое название", durationMinutes: 30 }),
+    });
+    id = (await created.json()).id;
+    const response = await app.request(`/api/meeting-types/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "  Новое название  ",
+        description: "  Новое описание  ",
+        durationMinutes: 45,
+      }),
+    });
+    expect(response.status).toBe(200);
+    updated = await response.json();
+    expect(updated).toMatchObject({
+      id,
+      name: "Новое название",
+      description: "Новое описание",
+      durationMinutes: 45,
+    });
+  }
+
+  using database = new DatabaseSync(path);
+  const app = createApp(database);
+  expect(await (await app.request("/api/meeting-types")).json()).toMatchObject({
+    meetingTypes: [updated],
+  });
+  expect(await (await app.request(`/api/meeting-types/${id}`)).json()).toEqual(updated);
+});
+
+test("sets, replaces and clears descriptions on update", async () => {
+  using database = new DatabaseSync(":memory:");
+  const app = createApp(database);
+  const created = await app.request("/api/meeting-types", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Встреча", durationMinutes: 30 }),
+  });
+  const id = (await created.json()).id;
+  const update = (description: unknown) =>
+    app.request(`/api/meeting-types/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Встреча", description, durationMinutes: 30 }),
+    });
+
+  expect((await update("  Первое описание  ")).status).toBe(200);
+  expect(await (await update("  Заменённое описание  ")).json()).toMatchObject({
+    description: "Заменённое описание",
+  });
+  const cleared = await update(" \t\n ");
+  expect(cleared.status).toBe(200);
+  expect(await cleared.json()).not.toHaveProperty("description");
+  expect(await (await app.request(`/api/meeting-types/${id}`)).json()).not.toHaveProperty(
+    "description",
+  );
+});
+
+test.each([
+  [{ name: " \t " }, "name"],
+  [{ name: "я".repeat(101) }, "name"],
+  [{ name: "😀".repeat(101) }, "name"],
+  [{ name: 42 }, "name"],
+  [{ description: "я".repeat(1001) }, "description"],
+  [{ description: null }, "description"],
+  [{ durationMinutes: 4 }, "durationMinutes"],
+  [{ durationMinutes: 481 }, "durationMinutes"],
+  [{ durationMinutes: 5.5 }, "durationMinutes"],
+  [{ durationMinutes: "30" }, "durationMinutes"],
+])("rejects invalid update %j for %s without changing the saved type", async (change, field) => {
+  using database = new DatabaseSync(":memory:");
+  const app = createApp(database);
+  const created = await app.request("/api/meeting-types", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Original", description: "Keep this", durationMinutes: 30 }),
+  });
+  const original = await created.json();
+  const response = await app.request(`/api/meeting-types/${original.id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...original, ...change }),
+  });
+
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({ fieldErrors: { [field]: expect.any(String) } });
+  expect(await (await app.request(`/api/meeting-types/${original.id}`)).json()).toEqual(original);
+});
+
+test("validates before looking up the ID and never creates an unknown type", async () => {
+  using database = new DatabaseSync(":memory:");
+  const app = createApp(database);
+  const url = "/api/meeting-types/unknown";
+  const request = (values: Record<string, unknown>) =>
+    app.request(url, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(values),
+    });
+
+  const invalid = await request({ name: " ", durationMinutes: 30 });
+  expect(invalid.status).toBe(400);
+  expect(await invalid.json()).toMatchObject({ fieldErrors: { name: expect.any(String) } });
+  const valid = await request({ name: "A", durationMinutes: 30 });
+  expect(valid.status).toBe(404);
+  expect(await valid.json()).toEqual({ message: "Тип встречи не найден" });
+  expect(await (await app.request("/api/meeting-types")).json()).toMatchObject({
+    meetingTypes: [],
+  });
+});
+
+test("returns JSON validation errors for malformed update bodies", async () => {
+  using database = new DatabaseSync(":memory:");
+  const app = createApp(database);
+  const response = await app.request("/api/meeting-types/unknown", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: "{",
+  });
+
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({ fieldErrors: {}, message: expect.any(String) });
+});
+
+test("returns not_saved on a failed update and allows retry after storage recovers", async () => {
+  using directory = mkdtempDisposableSync(join(tmpdir(), "call-calendar-update-failure-"));
+  const path = join(directory.path, "calendar.sqlite");
+  using database = new DatabaseSync(path);
+  const app = createApp(database);
+  const created = await app.request("/api/meeting-types", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Original", durationMinutes: 30 }),
+  });
+  const original = await created.json();
+  const request = {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Updated", durationMinutes: 45 }),
+  };
+
+  {
+    using readOnlyDatabase = new DatabaseSync(path, { readOnly: true });
+    const readOnlyApp = createApp(readOnlyDatabase);
+    const failed = await readOnlyApp.request(`/api/meeting-types/${original.id}`, request);
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toMatchObject({ code: "not_saved" });
+    expect(await (await readOnlyApp.request(`/api/meeting-types/${original.id}`)).json()).toEqual(
+      original,
+    );
+  }
+
+  const retried = await app.request(`/api/meeting-types/${original.id}`, request);
+  expect(retried.status).toBe(200);
+  expect(await retried.json()).toMatchObject({ name: "Updated", durationMinutes: 45 });
+  expect(await (await app.request("/api/meeting-types")).json()).toMatchObject({
+    meetingTypes: [expect.objectContaining({ name: "Updated" })],
+  });
+});
+
+test("repeating an update is idempotent and duplicate names remain allowed", async () => {
+  using database = new DatabaseSync(":memory:");
+  const app = createApp(database);
+  const create = () =>
+    app.request("/api/meeting-types", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Shared", durationMinutes: 30 }),
+    });
+  const first = await create();
+  const second = await create();
+  const firstType = await first.json();
+  const secondType = await second.json();
+  const request = {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Shared", description: "Same", durationMinutes: 30 }),
+  };
+
+  const one = await app.request(`/api/meeting-types/${firstType.id}`, request);
+  const two = await app.request(`/api/meeting-types/${firstType.id}`, request);
+  expect(one.status).toBe(200);
+  expect(await two.json()).toEqual(await one.json());
+  expect(await (await app.request("/api/meeting-types")).json()).toMatchObject({
+    meetingTypes: [
+      expect.objectContaining({ id: firstType.id, name: "Shared" }),
+      expect.objectContaining({ id: secondType.id, name: "Shared" }),
+    ],
+  });
+});
+
+test("changing duration keeps existing booking snapshots and applies to availability and new bookings", async () => {
+  using database = new DatabaseSync(":memory:");
+  const app = createApp(database, {
+    environment: {},
+    now: () => new Date("2026-02-02T06:00:00Z"),
+  });
+  const created = await app.request("/api/meeting-types", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Старое название", durationMinutes: 30 }),
+  });
+  const type = await created.json();
+  const booking = await app.request(`/api/meeting-types/${type.id}/bookings`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Idempotency-Key": "booking-one",
+    },
+    body: JSON.stringify({
+      startsAt: "2026-02-02T06:15:00Z",
+      guestName: "Алекс",
+      guestEmail: "a@b.c",
+    }),
+  });
+  expect(booking.status).toBe(201);
+  const originalMeeting = await booking.json();
+
+  const updated = await app.request(`/api/meeting-types/${type.id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Новое название", durationMinutes: 45 }),
+  });
+  expect(updated.status).toBe(200);
+  expect(await updated.json()).toMatchObject({ name: "Новое название", durationMinutes: 45 });
+  expect(await (await app.request("/api/owner/meetings")).json()).toMatchObject({
+    meetings: [
+      {
+        meetingTypeName: "Старое название",
+        startsAt: "2026-02-02T06:15:00Z",
+        endsAt: "2026-02-02T06:45:00Z",
+      },
+    ],
+  });
+  expect(originalMeeting).toMatchObject({
+    meetingTypeName: "Старое название",
+    startsAt: "2026-02-02T06:15:00Z",
+    endsAt: "2026-02-02T06:45:00Z",
+  });
+
+  const availability = await app.request(`/api/meeting-types/${type.id}/availability`);
+  expect(availability.status).toBe(200);
+  const firstDay = (await availability.json()).days[0];
+  expect(firstDay.slots).not.toContainEqual({
+    startsAt: "2026-02-02T06:15:00Z",
+    endsAt: "2026-02-02T07:00:00Z",
+  });
+  expect(firstDay.slots).toContainEqual({
+    startsAt: "2026-02-02T06:45:00Z",
+    endsAt: "2026-02-02T07:30:00Z",
+  });
+
+  const secondBooking = await app.request(`/api/meeting-types/${type.id}/bookings`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Idempotency-Key": "booking-two",
+    },
+    body: JSON.stringify({
+      startsAt: "2026-02-02T06:45:00Z",
+      guestName: "Мария",
+      guestEmail: "m@b.c",
+    }),
+  });
+  expect(secondBooking.status).toBe(201);
+  expect(await secondBooking.json()).toMatchObject({
+    meetingTypeName: "Новое название",
+    startsAt: "2026-02-02T06:45:00Z",
+    endsAt: "2026-02-02T07:30:00Z",
+  });
+  const overlappingBooking = await app.request(`/api/meeting-types/${type.id}/bookings`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Idempotency-Key": "booking-overlap",
+    },
+    body: JSON.stringify({
+      startsAt: "2026-02-02T06:30:00Z",
+      guestName: "Иван",
+      guestEmail: "i@b.c",
+    }),
+  });
+  expect(overlappingBooking.status).toBe(409);
+  expect(await overlappingBooking.json()).toMatchObject({ code: "slot_unavailable" });
+});
+
 test("can retry after a confirmed storage failure", async () => {
   using directory = mkdtempDisposableSync(join(tmpdir(), "call-calendar-"));
   const path = join(directory.path, "calendar.sqlite");

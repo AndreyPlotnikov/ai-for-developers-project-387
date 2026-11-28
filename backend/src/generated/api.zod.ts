@@ -132,6 +132,42 @@ export const MeetingTypesGetMeetingTypeResponse = zod.object({
 }).describe('Данные типа встречи.')
 
 
+export const MeetingTypesUpdateMeetingTypeParams = zod.object({
+  "id": zod.string().describe('Идентификатор типа встречи.')
+})
+
+export const meetingTypesUpdateMeetingTypeBodyNameMax = 100;
+
+export const meetingTypesUpdateMeetingTypeBodyDescriptionMax = 1000;
+
+export const meetingTypesUpdateMeetingTypeBodyDurationMinutesMin = 5;
+export const meetingTypesUpdateMeetingTypeBodyDurationMinutesMax = 480;
+
+
+
+export const MeetingTypesUpdateMeetingTypeBody = zod.object({
+  "name": zod.string().min(1).max(meetingTypesUpdateMeetingTypeBodyNameMax).describe('Введите название длиной от 1 до 100 символов без учёта пробелов по краям; края обрезаются до проверки длины.'),
+  "description": zod.string().max(meetingTypesUpdateMeetingTypeBodyDescriptionMax).optional().describe('Введите описание обычным текстом длиной до 1000 символов; края обрезаются до проверки лимита, пустое после обрезки считается отсутствующим.'),
+  "durationMinutes": zod.int().min(meetingTypesUpdateMeetingTypeBodyDurationMinutesMin).max(meetingTypesUpdateMeetingTypeBodyDurationMinutesMax).describe('Введите длительность в минутах целым числом от 5 до 480.')
+}).describe('Ввод для создания типа встречи.')
+
+export const meetingTypesUpdateMeetingTypeResponseNameMax = 100;
+
+export const meetingTypesUpdateMeetingTypeResponseDescriptionMax = 1000;
+
+export const meetingTypesUpdateMeetingTypeResponseDurationMinutesMin = 5;
+export const meetingTypesUpdateMeetingTypeResponseDurationMinutesMax = 480;
+
+
+
+export const MeetingTypesUpdateMeetingTypeResponse = zod.object({
+  "id": zod.string().describe('Уникальный идентификатор для прямой ссылки.'),
+  "name": zod.string().min(1).max(meetingTypesUpdateMeetingTypeResponseNameMax).describe('Введите название длиной от 1 до 100 символов без учёта пробелов по краям; края обрезаются до проверки длины.'),
+  "description": zod.string().max(meetingTypesUpdateMeetingTypeResponseDescriptionMax).optional().describe('Введите описание обычным текстом длиной до 1000 символов; края обрезаются до проверки лимита, пустое после обрезки считается отсутствующим.'),
+  "durationMinutes": zod.int().min(meetingTypesUpdateMeetingTypeResponseDurationMinutesMin).max(meetingTypesUpdateMeetingTypeResponseDurationMinutesMax).describe('Введите длительность в минутах целым числом от 5 до 480.')
+}).describe('Данные типа встречи.')
+
+
 export const MeetingTypesGetAvailabilityParams = zod.object({
   "id": zod.string().describe('Идентификатор типа встречи.')
 })
