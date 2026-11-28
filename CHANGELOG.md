@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.2.0](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/compare/v1.1.0...v1.2.0) (2026-11-28)
+
+
+### Features
+
+* сохранять контрольные точки implement-spec ([#17](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/issues/17)) ([3f5eb1c](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/commit/3f5eb1ccb2cc8f2d85457db7cb1eee4c77e5e88a))
+
+
+### Bug Fixes
+
+* исключить зависимости из коммитов ([#13](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/issues/13)) ([dfe3af4](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/commit/dfe3af4b19a0085a5d6fa136e13391492b6213f7))
+
 ## [1.1.0](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/compare/v1.0.0...v1.1.0) (2026-11-28)
 
 
