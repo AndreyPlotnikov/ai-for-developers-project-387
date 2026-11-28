@@ -19,10 +19,13 @@ if (!['start', 'checkpoint'].includes(action) || !/^[1-9][0-9]*$/.test(issue || 
 // so the PR author is the agent App, which the independent review accepts.
 // Without that header (e.g. the smoke workflow), keep the environment GH_TOKEN.
 function ghEnv() {
-  const headers = run('git', ['config', '--get-all', 'http.https://github.com/.extraheader'], { allowFailure: true }).stdout.trim().split('\n');
-  const encoded = headers.at(-1).match(/^AUTHORIZATION: basic ([A-Za-z0-9+/=]+)$/i)?.[1];
-  const token = encoded && Buffer.from(encoded, 'base64').toString('utf8').match(/^x-access-token:(\S+)$/)?.[1];
-  return token ? { ...process.env, GH_TOKEN: token } : process.env;
+  const headers = run('git', ['config', '--get-all', 'http.https://github.com/.extraheader'], { allowFailure: true }).stdout.split('\n');
+  const tokens = headers.map((header) => header.match(/^AUTHORIZATION: basic ([A-Za-z0-9+/=]+)$/i)?.[1])
+    .map((encoded) => encoded && Buffer.from(encoded, 'base64').toString('utf8').match(/^x-access-token:(\S+)$/)?.[1])
+    .filter(Boolean);
+  // Git sends every extra header; more than one token is ambiguous.
+  if (new Set(tokens).size > 1) throw new Error('Several GitHub tokens are configured in http.extraheader');
+  return tokens.length ? { ...process.env, GH_TOKEN: tokens[0] } : process.env;
 }
 const gh = (args) => run('gh', args, { env: ghEnv() });
 const branch = `implement-spec/${issue}`;

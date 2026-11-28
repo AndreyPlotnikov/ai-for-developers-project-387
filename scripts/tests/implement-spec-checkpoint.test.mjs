@@ -32,6 +32,8 @@ test('checkpoint survives an interrupted run and resumes the same branch and PR'
     // OpenCode V1 stores its App token as a Git extra header; gh must use it too.
     const header = `AUTHORIZATION: basic ${Buffer.from('x-access-token:app-token').toString('base64')}`;
     ok(command(first, 'git', ['config', '--local', 'http.https://github.com/.extraheader', header]));
+    // An unrelated header after the token must not hide it.
+    ok(command(first, 'git', ['config', '--local', '--add', 'http.https://github.com/.extraheader', 'X-Trace: 1']));
     ok(command(first, 'node', [join(runtime, 'checkpoint.mjs'), 'start', '42', 'main'], env));
     writeFileSync(join(first, 'file.txt'), 'first ticket\n');
     for (const args of [['add', 'file.txt'], ['commit', '-m', 'feat: first (#43)']]) ok(command(first, 'git', args));
