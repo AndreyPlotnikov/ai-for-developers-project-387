@@ -152,6 +152,14 @@ jobs:
           PROMPT="$(node scripts/implement-spec-prompt.mjs)"
           if [[ -n "$PROMPT" ]]; then
             echo 'implement_spec=true' >> "$GITHUB_OUTPUT"
+            export IMPLEMENT_SPEC_CHECKPOINT="$GITHUB_WORKSPACE/.implement-spec-runtime/checkpoint.mjs"
+            if ! mkdir -p "$GITHUB_WORKSPACE/.implement-spec-runtime" ||
+               ! cp scripts/implement-spec-checkpoint.mjs "$IMPLEMENT_SPEC_CHECKPOINT" ||
+               ! cp scripts/implement-spec-snapshot.mjs "$RUNNER_TEMP/implement-spec-snapshot.mjs" ||
+               ! printf '\n/.implement-spec-runtime/\n' >> "$(git rev-parse --git-path info/exclude)"; then
+              echo 'reason=setup_failed' >> "$GITHUB_OUTPUT"
+              exit 1
+            fi
             export PROMPT
           else
             unset PROMPT
@@ -169,7 +177,7 @@ jobs:
       - name: Capture tracked unfinished changes after timeout
         id: snapshot
         if: always() && steps.agent.outputs.reason == 'timeout_or_killed' && steps.agent.outputs.implement_spec == 'true'
-        run: node scripts/implement-spec-snapshot.mjs
+        run: node "$RUNNER_TEMP/implement-spec-snapshot.mjs"
       - name: Upload scanned unfinished changes
         if: always() && steps.snapshot.outcome == 'success' && steps.snapshot.outputs.path != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

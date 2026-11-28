@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, delimiter } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -25,10 +25,13 @@ test('checkpoint survives an interrupted run and resumes the same branch and PR'
     for (const args of [['config', 'user.email', 'test@example.test'], ['config', 'user.name', 'Test'], ['remote', 'add', 'origin', origin]]) ok(command(first, 'git', args));
     writeFileSync(join(first, 'file.txt'), 'base\n');
     for (const args of [['add', '.'], ['commit', '-m', 'base'], ['push', 'origin', 'main']]) ok(command(first, 'git', args));
-    ok(command(first, 'node', [checkpoint, 'start', '42', 'main'], env));
+    const runtime = join(first, '.implement-spec-runtime'); mkdirSync(runtime);
+    copyFileSync(checkpoint, join(runtime, 'checkpoint.mjs'));
+    writeFileSync(join(first, '.git', 'info', 'exclude'), '/.implement-spec-runtime/\n');
+    ok(command(first, 'node', [join(runtime, 'checkpoint.mjs'), 'start', '42', 'main'], env));
     writeFileSync(join(first, 'file.txt'), 'first ticket\n');
     for (const args of [['add', 'file.txt'], ['commit', '-m', 'feat: first (#43)']]) ok(command(first, 'git', args));
-    ok(command(first, 'node', [checkpoint, 'checkpoint', '42', 'main'], env));
+    ok(command(first, 'node', [join(runtime, 'checkpoint.mjs'), 'checkpoint', '42', 'main'], env));
     // A short timeout terminates a process after the first checkpoint.
     writeFileSync(join(first, 'file.txt'), 'unfinished\n');
     const stopped = spawnSync(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { timeout: 50 });
