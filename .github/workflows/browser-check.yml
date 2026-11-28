@@ -49,7 +49,9 @@ jobs:
       - if: steps.tests.outputs.present == 'true'
         run: mise run install
       - if: steps.tests.outputs.present == 'true'
-        run: pnpm --dir frontend exec playwright install-deps chromium-headless-shell
+        run: |
+          pnpm --dir frontend exec playwright install-deps chromium-headless-shell
+          pnpm --dir frontend exec playwright install --only-shell chromium
       - name: Build and start the production server
         if: steps.tests.outputs.present == 'true'
         run: |
@@ -70,9 +72,13 @@ jobs:
         env:
           CI: 'true'
           E2E_BASE_URL: http://127.0.0.1:4173
+          # Evidence paths are set here, not by the PR's config.
+          PLAYWRIGHT_HTML_OUTPUT_DIR: ${{ github.workspace }}/browser-check/report
+          PLAYWRIGHT_HTML_OPEN: never
         run: |
           set +e
-          pnpm --dir frontend exec playwright test --config playwright.acceptance.config.ts
+          pnpm --dir frontend exec playwright test --config playwright.acceptance.config.ts \
+            --trace on --reporter list,html --output "$GITHUB_WORKSPACE/browser-check/test-results"
           status=$?
           if [[ $status -eq 0 ]]; then result=passed; else result=failed; fi
           printf 'result=%s\nsha=%s\nrun=%s/%s/actions/runs/%s/attempts/%s\n' "$result" "$HEAD_SHA" \
