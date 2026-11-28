@@ -12,13 +12,18 @@ permissions: {}
 
 jobs:
   review:
+    # Temporary human-approved exception: implement-spec checkpoint PRs created
+    # with GITHUB_TOKEN have the github-actions[bot] author. Remove it once
+    # checkpoints create PRs with the opencode-agent App token.
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.base.ref == github.event.repository.default_branch &&
       (github.event.pull_request.user.login == github.repository_owner ||
        (github.event.pull_request.user.type == 'Bot' &&
         (github.event.pull_request.user.login == 'opencode-agent[bot]' ||
-         github.event.pull_request.user.login == 'opencode-agent')))
+         github.event.pull_request.user.login == 'opencode-agent' ||
+         (github.event.pull_request.user.login == 'github-actions[bot]' &&
+          startsWith(github.event.pull_request.head.ref, 'implement-spec/')))))
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
