@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtempDisposableSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -362,7 +363,7 @@ test("changing duration keeps existing booking snapshots and applies to availabi
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "Idempotency-Key": "booking-one",
+      "Idempotency-Key": randomUUID(),
     },
     body: JSON.stringify({
       startsAt: "2026-02-02T06:15:00Z",
@@ -411,7 +412,7 @@ test("changing duration keeps existing booking snapshots and applies to availabi
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "Idempotency-Key": "booking-two",
+      "Idempotency-Key": randomUUID(),
     },
     body: JSON.stringify({
       startsAt: "2026-02-02T06:45:00Z",
@@ -429,7 +430,7 @@ test("changing duration keeps existing booking snapshots and applies to availabi
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "Idempotency-Key": "booking-overlap",
+      "Idempotency-Key": randomUUID(),
     },
     body: JSON.stringify({
       startsAt: "2026-02-02T06:30:00Z",
