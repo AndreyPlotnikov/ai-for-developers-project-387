@@ -105,8 +105,15 @@ jobs:
           status=$?
           # Passed only if at least one test ran and none failed.
           ran="$(jq '(.stats.expected // 0) + (.stats.unexpected // 0) + (.stats.flaky // 0)' "$evidence/results.json" 2> /dev/null || echo 0)"
+          # Every executed test must leave its own trace and screenshot,
+          # whatever the config or test.use() says.
+          missing=0
+          for dir in "$evidence"/test-results/*/; do
+            [[ -f "$dir/trace.zip" ]] && compgen -G "$dir*.png" > /dev/null || missing=1
+          done
           if [[ $status -ne 0 ]]; then result=failed
           elif [[ "$ran" -eq 0 ]]; then result=no_tests_ran; status=1
+          elif [[ $missing -ne 0 ]]; then result=missing_evidence; status=1
           else result=passed; fi
           printf 'result=%s\nsha=%s\nrun=%s/%s/actions/runs/%s/attempts/%s\n' "$result" "$HEAD_SHA" \
             "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
