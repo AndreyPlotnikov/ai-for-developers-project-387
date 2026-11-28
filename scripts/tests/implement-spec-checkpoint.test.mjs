@@ -16,9 +16,10 @@ test('checkpoint survives an interrupted run and resumes the same branch and PR'
   try {
     const bin = join(dir, 'bin'); mkdirSync(bin);
     const state = join(dir, 'prs.json'); writeFileSync(state, '[]');
-    writeFileSync(join(bin, 'gh'), `#!/usr/bin/env node\nconst fs=require('fs'); const f=process.env.TEST_PR_STATE; const p=JSON.parse(fs.readFileSync(f)); if(process.argv[3]==='list') console.log(JSON.stringify(p)); else if(process.argv[3]==='create'){p.push({number:1,state:'OPEN',isDraft:true,baseRefName:'main',url:'https://example.test/pr/1',body:process.argv[process.argv.indexOf('--body')+1]}); fs.writeFileSync(f,JSON.stringify(p));} else if(process.argv[3]==='edit'){p[0].body=process.argv[process.argv.indexOf('--body')+1];fs.writeFileSync(f,JSON.stringify(p));} else process.exit(1);\n`, { mode: 0o755 });
+    const tokens = join(dir, 'tokens.log'); writeFileSync(tokens, '');
+    writeFileSync(join(bin, 'gh'), `#!/usr/bin/env node\nconst fs=require('fs'); const f=process.env.TEST_PR_STATE; if(['create','edit'].includes(process.argv[3])) fs.appendFileSync(process.env.TEST_TOKEN_LOG, process.argv[3]+' '+process.env.GH_TOKEN+'\\n'); const p=JSON.parse(fs.readFileSync(f)); if(process.argv[3]==='list') console.log(JSON.stringify(p)); else if(process.argv[3]==='create'){p.push({number:1,state:'OPEN',isDraft:true,baseRefName:'main',url:'https://example.test/pr/1',body:process.argv[process.argv.indexOf('--body')+1]}); fs.writeFileSync(f,JSON.stringify(p));} else if(process.argv[3]==='edit'){p[0].body=process.argv[process.argv.indexOf('--body')+1];fs.writeFileSync(f,JSON.stringify(p));} else process.exit(1);\n`, { mode: 0o755 });
     writeFileSync(join(bin, 'betterleaks'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-    const env = { PATH: `${bin}${delimiter}${process.env.PATH}`, TEST_PR_STATE: state };
+    const env = { PATH: `${bin}${delimiter}${process.env.PATH}`, TEST_PR_STATE: state, TEST_TOKEN_LOG: tokens, GH_TOKEN: 'actions-token' };
     const origin = join(dir, 'origin.git'); const first = join(dir, 'first'); const second = join(dir, 'second'); const prClone = join(dir, 'pr-clone');
     ok(command(dir, 'git', ['init', '--bare', origin]));
     ok(command(dir, 'git', ['init', '-b', 'main', first]));
@@ -28,6 +29,11 @@ test('checkpoint survives an interrupted run and resumes the same branch and PR'
     const runtime = join(first, '.implement-spec-runtime'); mkdirSync(runtime);
     copyFileSync(checkpoint, join(runtime, 'checkpoint.mjs'));
     writeFileSync(join(first, '.git', 'info', 'exclude'), '/.implement-spec-runtime/\n');
+    // OpenCode V1 stores its App token as a Git extra header; gh must use it too.
+    const header = `AUTHORIZATION: basic ${Buffer.from('x-access-token:app-token').toString('base64')}`;
+    ok(command(first, 'git', ['config', '--local', 'http.https://github.com/.extraheader', header]));
+    // An unrelated header after the token must not hide it.
+    ok(command(first, 'git', ['config', '--local', '--add', 'http.https://github.com/.extraheader', 'X-Trace: 1']));
     ok(command(first, 'node', [join(runtime, 'checkpoint.mjs'), 'start', '42', 'main'], env));
     writeFileSync(join(first, 'file.txt'), 'first ticket\n');
     for (const args of [['add', 'file.txt'], ['commit', '-m', 'feat: first (#43)']]) ok(command(first, 'git', args));
@@ -45,6 +51,8 @@ test('checkpoint survives an interrupted run and resumes the same branch and PR'
     writeFileSync(join(second, 'file.txt'), 'second ticket\n');
     for (const args of [['add', 'file.txt'], ['commit', '-m', 'feat: second (#44)']]) ok(command(second, 'git', args));
     ok(command(second, 'node', [checkpoint, 'checkpoint', '42', 'main'], env));
+    // The second clone has no App header and falls back to the environment token.
+    assert.equal(readFileSync(tokens, 'utf8'), 'create app-token\nedit actions-token\n');
     const prs = JSON.parse(readFileSync(state));
     assert.equal(prs.length, 1);
     assert.match(prs[0].body, /Closes #42/);

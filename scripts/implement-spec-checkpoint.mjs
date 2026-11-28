@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 
-function run(command, args, { allowFailure = false } = {}) {
-  const result = spawnSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+function run(command, args, { allowFailure = false, env = process.env } = {}) {
+  const result = spawnSync(command, args, { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
   if (result.error) throw result.error;
   if (result.status !== 0 && !allowFailure) {
     // Git and GitHub errors can include credentials. Do not print their output.
@@ -15,6 +15,19 @@ const [action, issue, base = process.env.IMPLEMENT_SPEC_BASE] = process.argv.sli
 if (!['start', 'checkpoint'].includes(action) || !/^[1-9][0-9]*$/.test(issue || '') || !base || !/^[A-Za-z0-9._/-]+$/.test(base)) {
   throw new Error('Usage: node scripts/implement-spec-checkpoint.mjs start|checkpoint SPEC_ISSUE [BASE]');
 }
+// OpenCode V1 configures Git with its GitHub App token. Use the same token for gh
+// so the PR author is the agent App, which the independent review accepts.
+// Without that header (e.g. the smoke workflow), keep the environment GH_TOKEN.
+function ghEnv() {
+  const headers = run('git', ['config', '--get-all', 'http.https://github.com/.extraheader'], { allowFailure: true }).stdout.split('\n');
+  const tokens = headers.map((header) => header.match(/^AUTHORIZATION: basic ([A-Za-z0-9+/=]+)$/i)?.[1])
+    .map((encoded) => encoded && Buffer.from(encoded, 'base64').toString('utf8').match(/^x-access-token:(\S+)$/)?.[1])
+    .filter(Boolean);
+  // Git sends every extra header; more than one token is ambiguous.
+  if (new Set(tokens).size > 1) throw new Error('Several GitHub tokens are configured in http.extraheader');
+  return tokens.length ? { ...process.env, GH_TOKEN: tokens[0] } : process.env;
+}
+const gh = (args) => run('gh', args, { env: ghEnv() });
 const branch = `implement-spec/${issue}`;
 const ref = `refs/heads/${branch}`;
 const remoteRef = `refs/remotes/origin/${branch}`;
@@ -26,7 +39,7 @@ function fetchRemote() {
   return true;
 }
 function prs() {
-  return JSON.parse(run('gh', ['pr', 'list', '--head', branch, '--state', 'all', '--limit', '100', '--json', 'number,state,baseRefName,url,isDraft,body']).stdout);
+  return JSON.parse(gh(['pr', 'list', '--head', branch, '--state', 'all', '--limit', '100', '--json', 'number,state,baseRefName,url,isDraft,body']).stdout);
 }
 function validatePrs(items) {
   if (items.some((pr) => pr.state !== 'OPEN' || pr.baseRefName !== base || !pr.isDraft) || items.length > 1) {
@@ -64,7 +77,7 @@ if (action === 'start') {
   const markerEnd = '<!-- implement-spec-tickets:end -->';
   const managed = `${markerStart}\nCloses #${issue}${[...tickets].map((number) => `\nCloses #${number}`).join('')}\n${markerEnd}`;
   if (!existing.length) {
-    run('gh', ['pr', 'create', '--draft', '--base', base, '--head', branch, '--title', `Implement spec #${issue}`, '--body', `Work in progress. Ticket commits are published as checkpoints.\n\n${managed}`]);
+    gh(['pr', 'create', '--draft', '--base', base, '--head', branch, '--title', `Implement spec #${issue}`, '--body', `Work in progress. Ticket commits are published as checkpoints.\n\n${managed}`]);
   } else {
     const body = existing[0].body || '';
     const start = body.indexOf(markerStart);
@@ -73,7 +86,7 @@ if (action === 'start') {
       throw new Error('PR checkpoint markers are malformed; resolve them manually');
     }
     const updated = start === -1 ? `${body}\n\n${managed}` : `${body.slice(0, start)}${managed}${body.slice(end + markerEnd.length)}`;
-    run('gh', ['pr', 'edit', String(existing[0].number), '--body', updated]);
+    gh(['pr', 'edit', String(existing[0].number), '--body', updated]);
   }
   const confirmed = prs();
   validatePrs(confirmed);
