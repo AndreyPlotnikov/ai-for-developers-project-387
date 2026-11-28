@@ -100,7 +100,7 @@ export function MeetingTypePage({
         <BookingCalendar
           meetingTypeId={id}
           initialAttempt={initialAttempt}
-          onConflict={meetingType.refresh}
+          onRefresh={meetingType.refresh}
         />
       )}
     </section>

@@ -18,11 +18,11 @@ type CalendarState = {
 export function BookingCalendar({
   meetingTypeId,
   initialAttempt,
-  onConflict: reloadMeetingType,
+  onRefresh: reloadMeetingType,
 }: {
   meetingTypeId: string;
   initialAttempt?: BookingAttempt;
-  onConflict: () => void;
+  onRefresh: () => void;
 }) {
   const [calendar, setCalendar] = useState<CalendarState>({ status: "loading", revision: 0 });
   const [selectedSlot, setSelectedSlot] = useState<AvailabilitySlot>();
@@ -62,17 +62,13 @@ export function BookingCalendar({
 
   function refresh(date = selectedDate) {
     setSelectedSlot(undefined);
+    reloadMeetingType();
     setCalendar((current) => ({
       ...current,
       selectedDate: date,
       status: "loading",
       revision: current.revision + 1,
     }));
-  }
-
-  function refreshAfterConflict() {
-    refresh();
-    reloadMeetingType();
   }
 
   const day = data?.days.find((day) => day.date === selectedDate);
@@ -176,7 +172,7 @@ export function BookingCalendar({
           startsAt={selectedSlot?.startsAt}
           expectedEndsAt={selectedSlot?.endsAt}
           ready={status === "ready"}
-          onConflict={refreshAfterConflict}
+          onConflict={refresh}
           onConfirmed={() => setConfirmed(true)}
           onLock={setLocked}
           focusSlots={() => availabilityHeading.current?.focus()}

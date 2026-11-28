@@ -109,6 +109,49 @@ test("announces validation and a slot conflict, preserves the form, and focuses 
   expect(accessibility.violations).toEqual([]);
 });
 
+test("refreshes the meeting type and slot duration when the guest updates availability", async ({
+  page,
+}) => {
+  let durationChanged = false;
+  await page.route(typePath, (route) =>
+    route.fulfill({
+      json: {
+        id,
+        name: durationChanged ? "Расширенная встреча" : "Знакомство",
+        durationMinutes: durationChanged ? 45 : 30,
+      },
+    }),
+  );
+  await page.route(`${typePath}/availability`, (route) =>
+    route.fulfill({
+      json: {
+        timeZone,
+        days: [
+          {
+            date: "2026-02-02",
+            slots: durationChanged
+              ? [{ startsAt, endsAt: "2026-02-02T07:00:00Z" }, slots[1]]
+              : slots,
+          },
+        ],
+      },
+    }),
+  );
+
+  await page.goto(pagePath);
+  await expect(page.getByRole("heading", { name: "Знакомство" })).toBeVisible();
+  await expect(page.getByText("30 мин", { exact: true })).toBeVisible();
+  durationChanged = true;
+  await page.getByRole("button", { name: "Обновить доступное время" }).click();
+
+  await expect(page.getByRole("heading", { name: "Расширенная встреча" })).toBeVisible();
+  await expect(page.getByText("45 мин", { exact: true })).toBeVisible();
+  const refreshedSlot = page.getByRole("button", { name: "09:15" });
+  await refreshedSlot.click();
+  await expect(page.getByText("Вы выбрали время: 09:15–10:00")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Подтвердить запись" })).toBeVisible();
+});
+
 test("refreshes the selected slot and asks the guest to choose again after duration changes", async ({
   page,
 }) => {
