@@ -367,6 +367,7 @@ test("changing duration keeps existing booking snapshots and applies to availabi
     },
     body: JSON.stringify({
       startsAt: "2026-02-02T06:15:00Z",
+      expectedEndsAt: "2026-02-02T06:45:00Z",
       guestName: "Алекс",
       guestEmail: "a@b.c",
     }),
@@ -416,6 +417,7 @@ test("changing duration keeps existing booking snapshots and applies to availabi
     },
     body: JSON.stringify({
       startsAt: "2026-02-02T06:45:00Z",
+      expectedEndsAt: "2026-02-02T07:30:00Z",
       guestName: "Мария",
       guestEmail: "m@b.c",
     }),
@@ -434,6 +436,7 @@ test("changing duration keeps existing booking snapshots and applies to availabi
     },
     body: JSON.stringify({
       startsAt: "2026-02-02T06:30:00Z",
+      expectedEndsAt: "2026-02-02T07:15:00Z",
       guestName: "Иван",
       guestEmail: "i@b.c",
     }),
@@ -519,6 +522,107 @@ test("recovers the same created type through HTTP after the application restarts
   expect(await (await app.request("/api/meeting-types")).json()).toEqual({
     ownerName: "Андрей Плотников",
     meetingTypes: [meetingType],
+  });
+});
+
+test("creation replay and attempt check return the original type after it is edited", async () => {
+  using database = new DatabaseSync(":memory:");
+  const app = createApp(database);
+  const attemptId = randomUUID();
+  const original = await app.request("/api/meeting-types", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": attemptId },
+    body: JSON.stringify({
+      name: "Original",
+      description: "Исходное описание",
+      durationMinutes: 30,
+    }),
+  });
+  expect(original.status).toBe(201);
+  const originalType = await original.json();
+
+  const edited = await app.request(`/api/meeting-types/${originalType.id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Edited", description: "Новое описание", durationMinutes: 45 }),
+  });
+  expect(edited.status).toBe(200);
+
+  const replay = await app.request("/api/meeting-types", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": attemptId },
+    body: JSON.stringify({
+      name: "Original",
+      description: "Исходное описание",
+      durationMinutes: 30,
+    }),
+  });
+  expect(replay.status).toBe(201);
+  expect(await replay.json()).toEqual(originalType);
+
+  const checked = await app.request(`/api/meeting-types/attempts/${attemptId}/check`, {
+    method: "POST",
+  });
+  expect(checked.status).toBe(200);
+  expect(await checked.json()).toEqual({ status: "saved", meetingType: originalType });
+  expect(await (await app.request(`/api/meeting-types/${originalType.id}`)).json()).toMatchObject({
+    name: "Edited",
+    description: "Новое описание",
+    durationMinutes: 45,
+  });
+});
+
+test("rejects a booking when the selected slot duration no longer matches the type", async () => {
+  using database = new DatabaseSync(":memory:");
+  const app = createApp(database, {
+    environment: {},
+    now: () => new Date("2026-02-02T06:00:00Z"),
+  });
+  const created = await app.request("/api/meeting-types", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Консультация", durationMinutes: 30 }),
+  });
+  const type = await created.json();
+  const staleSlot = {
+    startsAt: "2026-02-02T06:15:00Z",
+    expectedEndsAt: "2026-02-02T06:45:00Z",
+    guestName: "Алекс",
+    guestEmail: "a@b.c",
+  };
+  const edited = await app.request(`/api/meeting-types/${type.id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Консультация", durationMinutes: 45 }),
+  });
+  expect(edited.status).toBe(200);
+
+  const rejected = await app.request(`/api/meeting-types/${type.id}/bookings`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": randomUUID() },
+    body: JSON.stringify(staleSlot),
+  });
+  expect(rejected.status).toBe(409);
+  expect(await rejected.json()).toEqual({
+    code: "slot_unavailable",
+    message: "Длительность встречи изменилась после выбора времени. Выберите слот заново.",
+  });
+  expect(await (await app.request("/api/owner/meetings")).json()).toMatchObject({ meetings: [] });
+
+  const currentSlot = await app.request(`/api/meeting-types/${type.id}/availability`);
+  const available = await currentSlot.json();
+  expect(
+    available.days.flatMap((day: { slots: { startsAt: string; endsAt: string }[] }) => day.slots),
+  ).not.toContainEqual(staleSlot);
+  const booked = await app.request(`/api/meeting-types/${type.id}/bookings`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": randomUUID() },
+    body: JSON.stringify({ ...staleSlot, expectedEndsAt: "2026-02-02T07:00:00Z" }),
+  });
+  expect(booked.status).toBe(201);
+  expect(await booked.json()).toMatchObject({
+    startsAt: "2026-02-02T06:15:00Z",
+    endsAt: "2026-02-02T07:00:00Z",
   });
 });
 

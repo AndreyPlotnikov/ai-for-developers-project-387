@@ -13,7 +13,15 @@ import { withImmediateTransaction } from "./sqlite.js";
 
 type BookingResult =
   | { status: "saved"; meeting: Meeting }
-  | { status: "not_found" | "slot_unavailable" | "attempt_closed" | "not_saved" | "unknown" };
+  | {
+      status:
+        | "not_found"
+        | "slot_unavailable"
+        | "duration_changed"
+        | "attempt_closed"
+        | "not_saved"
+        | "unknown";
+    };
 
 export class Meetings {
   constructor(
@@ -59,11 +67,14 @@ export class Meetings {
 
           const meetingType = this.meetingTypes.get(meetingTypeId);
           if (!meetingType) return { status: "not_found" };
+          const startsAt = Temporal.Instant.from(input.startsAt).epochMilliseconds;
+          const endsAt = startsAt + meetingType.durationMinutes * 60_000;
+          if (endsAt !== Temporal.Instant.from(input.expectedEndsAt).epochMilliseconds) {
+            return { status: "duration_changed" };
+          }
           if (!this.calendar.isAvailable(input.startsAt, meetingType.durationMinutes, this.now())) {
             return { status: "slot_unavailable" };
           }
-          const startsAt = Temporal.Instant.from(input.startsAt).epochMilliseconds;
-          const endsAt = startsAt + meetingType.durationMinutes * 60_000;
           const overlaps = this.database
             .prepare("SELECT 1 FROM meetings WHERE endsAt > ? AND startsAt < ? LIMIT 1")
             .get(startsAt, endsAt);

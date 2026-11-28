@@ -21,9 +21,13 @@ export class MeetingTypes {
 
       CREATE TABLE IF NOT EXISTS meeting_type_attempts (
         id TEXT PRIMARY KEY,
-        meetingTypeId TEXT REFERENCES meeting_types(id)
+        meetingTypeId TEXT REFERENCES meeting_types(id),
+        meetingTypeName TEXT,
+        description TEXT,
+        durationMinutes INTEGER
       ) STRICT;
     `);
+    ensureAttemptSnapshotColumns(database);
   }
 
   create(input: MeetingTypeInput, attemptId?: string): MeetingType | undefined {
@@ -33,8 +37,18 @@ export class MeetingTypes {
       if (existing) return existing.status === "saved" ? existing.meetingType : undefined;
       const meetingType = this.insert(input);
       this.database
-        .prepare("INSERT INTO meeting_type_attempts (id, meetingTypeId) VALUES (?, ?)")
-        .run(id, meetingType.id);
+        .prepare(
+          `INSERT INTO meeting_type_attempts
+             (id, meetingTypeId, meetingTypeName, description, durationMinutes)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          meetingType.id,
+          meetingType.name,
+          meetingType.description ?? null,
+          meetingType.durationMinutes,
+        );
       return meetingType;
     });
   }
@@ -71,13 +85,33 @@ export class MeetingTypes {
 
   private getAttempt(id: string): MeetingTypeAttemptResult | undefined {
     const row = this.database
-      .prepare("SELECT meetingTypeId FROM meeting_type_attempts WHERE id = ?")
+      .prepare(
+        `SELECT meetingTypeId, meetingTypeName, description, durationMinutes
+         FROM meeting_type_attempts WHERE id = ?`,
+      )
       .get(id);
     if (!row) return undefined;
     if (row.meetingTypeId === null) return { status: "not_saved" };
 
-    const meetingType = typeof row.meetingTypeId === "string" && this.get(row.meetingTypeId);
-    if (!meetingType) throw new Error("Invalid stored meeting type attempt");
+    const { meetingTypeId, meetingTypeName, description, durationMinutes } = row;
+    if (
+      typeof meetingTypeId !== "string" ||
+      typeof meetingTypeName !== "string" ||
+      (description !== null && typeof description !== "string") ||
+      typeof durationMinutes !== "number"
+    ) {
+      if (typeof meetingTypeId === "string") {
+        const legacyMeetingType = this.get(meetingTypeId);
+        if (legacyMeetingType) return { status: "saved", meetingType: legacyMeetingType };
+      }
+      throw new Error("Invalid stored meeting type attempt");
+    }
+    const meetingType: MeetingType = {
+      id: meetingTypeId,
+      name: meetingTypeName,
+      description: description ?? undefined,
+      durationMinutes,
+    };
     return { status: "saved", meetingType };
   }
 
@@ -122,6 +156,20 @@ function readMeetingType(row: Record<string, unknown>): MeetingType {
     throw new Error("Invalid stored meeting type");
   }
   return { id, name, description: description ?? undefined, durationMinutes };
+}
+
+function ensureAttemptSnapshotColumns(database: DatabaseSync) {
+  const columns = database.prepare("PRAGMA table_info(meeting_type_attempts)").all();
+  const existing = new Set(columns.map((column) => column.name));
+  for (const [name, type] of [
+    ["meetingTypeName", "TEXT"],
+    ["description", "TEXT"],
+    ["durationMinutes", "INTEGER"],
+  ]) {
+    if (!existing.has(name)) {
+      database.exec(`ALTER TABLE meeting_type_attempts ADD COLUMN ${name} ${type}`);
+    }
+  }
 }
 
 export type MeetingTypeEnv = { Variables: { meetingTypes: MeetingTypes } };

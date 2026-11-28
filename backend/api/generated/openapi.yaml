@@ -449,6 +449,7 @@ components:
       type: object
       required:
         - startsAt
+        - expectedEndsAt
         - guestName
         - guestEmail
       properties:
@@ -457,6 +458,11 @@ components:
           format: date-time
           description: Выберите время встречи.
           example: '2026-02-02T06:15:00Z'
+        expectedEndsAt:
+          type: string
+          format: date-time
+          description: Ожидаемое время окончания выбранного слота; защищает от изменения длительности типа после выбора.
+          example: '2026-02-02T06:45:00Z'
         guestName:
           type: string
           minLength: 1

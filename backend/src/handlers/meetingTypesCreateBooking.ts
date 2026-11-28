@@ -17,7 +17,7 @@ import {
 } from "../generated/api.zod.js";
 
 const factory = createFactory<CalendarEnv>();
-const fields = ["startsAt", "guestName", "guestEmail"] as const;
+const fields = ["startsAt", "expectedEndsAt", "guestName", "guestEmail"] as const;
 const bookingBody = MeetingTypesCreateBookingBody.extend({
   guestName: z.string().trim().pipe(MeetingTypesCreateBookingBody.shape.guestName),
 });
@@ -61,6 +61,14 @@ export const meetingTypesCreateBookingHandlers = factory.createHandlers(
           {
             code: "slot_unavailable",
             message: "Выбранное время больше недоступно. Выберите другой слот.",
+          },
+          409,
+        );
+      case "duration_changed":
+        return c.json(
+          {
+            code: "slot_unavailable",
+            message: "Длительность встречи изменилась после выбора времени. Выберите слот заново.",
           },
           409,
         );

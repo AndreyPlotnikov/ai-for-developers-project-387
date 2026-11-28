@@ -161,6 +161,7 @@ export function BookingCalendar({
           meetingTypeId={meetingTypeId}
           initialAttempt={initialAttempt}
           startsAt={selectedSlot?.startsAt}
+          expectedEndsAt={selectedSlot?.endsAt}
           ready={status === "ready"}
           onConflict={() => refresh()}
           onConfirmed={() => setConfirmed(true)}
