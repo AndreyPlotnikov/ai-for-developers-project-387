@@ -92,6 +92,13 @@ test('reports a timed-out issue without trying to read it as a PR', async () => 
   assert.doesNotMatch(comment.body, /undefined/);
 });
 
+test('report job may comment on pull requests', () => {
+  const job = workflow.match(/\n  report:\n[\s\S]*?\n    steps:/)?.[0];
+  assert.ok(job);
+  assert.match(job, /\n      issues: write\n/);
+  assert.match(job, /\n      pull-requests: write\n/);
+});
+
 test('reports an exhausted PR budget with the head SHA', async () => {
   const comment = await report({ issue: { number: 21, pull_request: {} } }, { BUDGET: 'limit_exhausted' });
   assert.match(comment.body, /\*\*limit_exhausted\*\*/);
