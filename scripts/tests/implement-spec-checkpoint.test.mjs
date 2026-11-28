@@ -35,6 +35,8 @@ test('checkpoint survives an interrupted run and resumes the same branch and PR'
     assert.equal(stopped.error?.code, 'ETIMEDOUT');
     ok(command(dir, 'git', ['clone', '-b', 'main', origin, second]));
     for (const args of [['config', 'user.email', 'test@example.test'], ['config', 'user.name', 'Test']]) ok(command(second, 'git', args));
+    writeFileSync(join(second, 'unrelated.txt'), 'base advanced\n');
+    for (const args of [['add', 'unrelated.txt'], ['commit', '-m', 'chore: advance base'], ['push', 'origin', 'main']]) ok(command(second, 'git', args));
     ok(command(second, 'node', [checkpoint, 'start', '42', 'main'], env));
     assert.equal(readFileSync(join(second, 'file.txt'), 'utf8'), 'first ticket\n');
     writeFileSync(join(second, 'file.txt'), 'second ticket\n');

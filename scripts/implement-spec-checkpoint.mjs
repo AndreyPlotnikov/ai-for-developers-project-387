@@ -53,9 +53,6 @@ if (action === 'start') {
   console.log(`Using ${branch}${exists ? ' (resumed)' : ' (new)'}`);
 } else {
   if (git('symbolic-ref', '--quiet', '--short', 'HEAD') !== branch) throw new Error(`Checkout ${branch} first`);
-  if (run('git', ['merge-base', '--is-ancestor', `refs/remotes/origin/${base}`, 'HEAD'], { allowFailure: true }).status !== 0) {
-    throw new Error('Integration branch is not based on the current base branch');
-  }
   if (git('rev-list', '--count', `refs/remotes/origin/${base}..HEAD`) === '0') throw new Error('No completed commits to publish');
   if (exists && run('git', ['merge-base', '--is-ancestor', remoteRef, 'HEAD'], { allowFailure: true }).status !== 0) {
     throw new Error('Remote branch advanced or diverged; reconcile before publishing');
