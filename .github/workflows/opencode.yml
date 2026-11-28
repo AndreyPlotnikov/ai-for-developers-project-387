@@ -201,6 +201,7 @@ jobs:
       - name: Report outcome without a model
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         env:
+          RESULT: ${{ needs.opencode.result }}
           BUDGET: ${{ needs.opencode.outputs.budget }}
           SETUP: ${{ needs.opencode.outputs.setup }}
           AGENT: ${{ needs.opencode.outputs.agent }}
@@ -212,9 +213,10 @@ jobs:
             const current = isPr ? await github.rest.pulls.get({ ...context.repo, pull_number: number }) : null;
             let reason = 'infra';
             if (process.env.BUDGET === 'limit_exhausted') reason = 'limit_exhausted';
+            else if (process.env.RESULT === 'cancelled') reason = 'cancelled';
             else if (process.env.AGENT_REASON === 'timeout_or_killed') reason = 'timeout_or_killed';
             else if (process.env.AGENT === 'failure') reason = 'agent_failed';
-            const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}/attempts/${context.runAttempt}`;
+            const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}/attempts/${process.env.GITHUB_RUN_ATTEMPT}`;
             const head = current ? ` Текущий head SHA: ${current.data.head.sha}.` : '';
             await github.rest.issues.createComment({ ...context.repo, issue_number: number,
               body: `Нужен человек: **${reason}**.${head} [Логи запуска](${url}). Неопределённую причину проверьте по логам.` });

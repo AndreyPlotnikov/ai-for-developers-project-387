@@ -69,15 +69,37 @@ test('authorizes commands only for trusted users and non-fork PRs', async () => 
   assert.equal(await authorize({ head: null, event: 'review' }), 'false');
 });
 
-test('reports a timed-out issue without trying to read it as a PR', async () => {
-  const match = workflow.match(/name: Report outcome without a model[\s\S]*?script: \|\n((?: {12}.+\n|\n)+)/);
-  assert.ok(match);
-  const source = match[1].replace(/^ {12}/gm, '');
-  const executeReport = new Function('context', 'github', 'process', `return (async () => { ${source} })()`);
+const reportMatch = workflow.match(/name: Report outcome without a model[\s\S]*?script: \|\n((?: {12}.+\n|\n)+)/);
+assert.ok(reportMatch, 'report script is present in workflow');
+const executeReport = new Function('context', 'github', 'process', `return (async () => { ${reportMatch[1].replace(/^ {12}/gm, '')} })()`);
+// Mirrors the actions/github-script context: it has runId but no runAttempt.
+async function report(payload, env) {
   let comment;
-  const context = { payload: { issue: { number: 21 } }, repo: { owner: 'owner', repo: 'repo' }, serverUrl: 'https://example.test', runId: 4, runAttempt: 1 };
-  const github = { rest: { pulls: { get: () => { throw new Error('not a PR'); } }, issues: { createComment: async (value) => { comment = value; } } } };
-  await executeReport(context, github, { env: { AGENT_REASON: 'timeout_or_killed' } });
+  const context = { payload, repo: { owner: 'owner', repo: 'repo' }, serverUrl: 'https://example.test', runId: 4 };
+  const github = { rest: {
+    pulls: { get: async () => { if (!payload.issue?.pull_request && !payload.pull_request) throw new Error('not a PR'); return { data: { head: { sha: 'abc123' } } }; } },
+    issues: { createComment: async (value) => { comment = value; } },
+  } };
+  await executeReport(context, github, { env: { GITHUB_RUN_ATTEMPT: '2', ...env } });
+  return comment;
+}
+
+test('reports a timed-out issue without trying to read it as a PR', async () => {
+  const comment = await report({ issue: { number: 21 } }, { AGENT_REASON: 'timeout_or_killed' });
   assert.equal(comment.issue_number, 21);
   assert.match(comment.body, /timeout_or_killed/);
+  assert.match(comment.body, /\(https:\/\/example\.test\/owner\/repo\/actions\/runs\/4\/attempts\/2\)/);
+  assert.doesNotMatch(comment.body, /undefined/);
+});
+
+test('reports an exhausted PR budget with the head SHA', async () => {
+  const comment = await report({ issue: { number: 21, pull_request: {} } }, { BUDGET: 'limit_exhausted' });
+  assert.match(comment.body, /\*\*limit_exhausted\*\*/);
+  assert.match(comment.body, /abc123/);
+  assert.match(comment.body, /attempts\/2\)/);
+});
+
+test('reports a cancelled run as cancelled, not infra', async () => {
+  const comment = await report({ issue: { number: 21 } }, { RESULT: 'cancelled', SETUP: 'success', AGENT: 'cancelled' });
+  assert.match(comment.body, /\*\*cancelled\*\*/);
 });
