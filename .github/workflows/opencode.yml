@@ -66,7 +66,7 @@ jobs:
       group: opencode-serialized
       queue: max
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 70
     permissions:
       actions: read
       contents: write
@@ -136,7 +136,7 @@ jobs:
       - name: Run OpenCode
         id: agent
         if: steps.budget.outputs.reason == 'ok'
-        timeout-minutes: 37
+        timeout-minutes: 62
         env:
           LITELLM_API_KEY: ${{ secrets.LITELLM_API_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -164,7 +164,7 @@ jobs:
           else
             unset PROMPT
           fi
-          timeout --kill-after=10s 35m .github/opencode-review/node_modules/.bin/opencode github run
+          timeout --kill-after=10s 60m .github/opencode-review/node_modules/.bin/opencode github run
           status=$?
           if [[ $status -eq 124 || $status -eq 137 ]]; then
             echo 'reason=timeout_or_killed' >> "$GITHUB_OUTPUT"
