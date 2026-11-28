@@ -1,0 +1,31 @@
+{
+  "_comment": "УЧЕБНЫЙ ОТЧЁТ. Находка подготовлена вручную для демонстрации создания issue и не является подтверждённым дефектом приложения.",
+  "lighthouseVersion": "training",
+  "requestedUrl": "https://call-calendar-f3yf.onrender.com/",
+  "finalDisplayedUrl": "https://call-calendar-f3yf.onrender.com/",
+  "fetchTime": "2026-11-28T00:00:00.000Z",
+  "categories": {
+    "performance": { "score": 0.62 },
+    "accessibility": { "score": 1 },
+    "best-practices": { "score": 1 },
+    "seo": { "score": 1 }
+  },
+  "audits": {
+    "training-render-blocking-stylesheet": {
+      "id": "training-render-blocking-stylesheet",
+      "title": "УЧЕБНАЯ НАХОДКА: стили блокируют первую отрисовку страницы записи",
+      "description": "Учебная находка. В отчёте указано, что основной CSS загружается синхронно и задерживает First Contentful Paint на 1,2 с. Предлагаемое действие: проверить размер CSS-бандла и вынести некритичные стили.",
+      "score": 0.3,
+      "scoreDisplayMode": "metricSavings",
+      "displayValue": "Возможная экономия 1,2 с"
+    },
+    "first-contentful-paint": {
+      "id": "first-contentful-paint",
+      "title": "First Contentful Paint",
+      "description": "Учебное значение метрики.",
+      "score": 0.95,
+      "scoreDisplayMode": "numeric",
+      "displayValue": "1,1 с"
+    }
+  }
+}
