@@ -161,7 +161,6 @@ function readMeetingType(row: Record<string, unknown>): MeetingType {
 function ensureAttemptSnapshotColumns(database: DatabaseSync) {
   const columns = database.prepare("PRAGMA table_info(meeting_type_attempts)").all();
   const existing = new Set(columns.map((column) => column.name));
-  let addedSnapshotColumn = false;
   for (const [name, type] of [
     ["meetingTypeName", "TEXT"],
     ["description", "TEXT"],
@@ -169,10 +168,19 @@ function ensureAttemptSnapshotColumns(database: DatabaseSync) {
   ]) {
     if (!existing.has(name)) {
       database.exec(`ALTER TABLE meeting_type_attempts ADD COLUMN ${name} ${type}`);
-      addedSnapshotColumn = true;
     }
   }
-  if (!addedSnapshotColumn) return;
+  // Fill empty snapshots on every start: a previous start may have added the
+  // columns and stopped before this update. Write only when needed, so a
+  // read-only database still opens.
+  const unfilled = database
+    .prepare(
+      `SELECT 1 FROM meeting_type_attempts
+       WHERE meetingTypeId IS NOT NULL AND (meetingTypeName IS NULL OR durationMinutes IS NULL)
+       LIMIT 1`,
+    )
+    .get();
+  if (!unfilled) return;
   database.exec(`
     UPDATE meeting_type_attempts
     SET meetingTypeName = (

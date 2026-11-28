@@ -18,10 +18,12 @@ type CalendarState = {
 export function BookingCalendar({
   meetingTypeId,
   initialAttempt,
+  durationMinutes,
   onRefresh: reloadMeetingType,
 }: {
   meetingTypeId: string;
   initialAttempt?: BookingAttempt;
+  durationMinutes?: number;
   onRefresh: () => void;
 }) {
   const [calendar, setCalendar] = useState<CalendarState>({ status: "loading", revision: 0 });
@@ -72,6 +74,14 @@ export function BookingCalendar({
   }
 
   const day = data?.days.find((day) => day.date === selectedDate);
+  // The type and the slots load separately, so an owner's edit between the
+  // two requests (or a failed type reload) can leave them disagreeing.
+  const firstSlot = data?.days.flatMap((day) => day.slots)[0];
+  const slotMinutes =
+    firstSlot && (Date.parse(firstSlot.endsAt) - Date.parse(firstSlot.startsAt)) / 60_000;
+  const outdated =
+    durationMinutes !== undefined && slotMinutes !== undefined && slotMinutes !== durationMinutes;
+  const ready = status === "ready" && !outdated;
   return (
     <>
       <section
@@ -92,6 +102,9 @@ export function BookingCalendar({
         <p className="calendar-status" role="status">
           {status === "loading" ? "Загрузка доступного времени…" : ""}
         </p>
+        {outdated && status === "ready" && (
+          <p role="alert">Сведения о типе встречи изменились. Обновите доступное время.</p>
+        )}
         {status === "error" && (
           <p role="alert">
             Не удалось загрузить доступное время. {data && "Показаны ранее загруженные данные."}
@@ -148,7 +161,7 @@ export function BookingCalendar({
                       <button
                         className="secondary-button"
                         type="button"
-                        disabled={status !== "ready" || locked}
+                        disabled={!ready || locked}
                         aria-pressed={selectedSlot?.startsAt === slot.startsAt}
                         onClick={() => setSelectedSlot(slot)}
                       >
@@ -171,7 +184,7 @@ export function BookingCalendar({
           initialAttempt={initialAttempt}
           startsAt={selectedSlot?.startsAt}
           expectedEndsAt={selectedSlot?.endsAt}
-          ready={status === "ready"}
+          ready={ready}
           onConflict={refresh}
           onConfirmed={() => setConfirmed(true)}
           onLock={setLocked}

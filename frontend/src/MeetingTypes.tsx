@@ -100,6 +100,7 @@ export function MeetingTypePage({
         <BookingCalendar
           meetingTypeId={id}
           initialAttempt={initialAttempt}
+          durationMinutes={meetingType.data?.durationMinutes}
           onRefresh={meetingType.refresh}
         />
       )}

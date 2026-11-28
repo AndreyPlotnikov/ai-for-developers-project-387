@@ -152,6 +152,40 @@ test("refreshes the meeting type and slot duration when the guest updates availa
   await expect(page.getByRole("button", { name: "Подтвердить запись" })).toBeVisible();
 });
 
+test("blocks booking while the meeting type and slots show different durations", async ({
+  page,
+}) => {
+  // The type was loaded before the owner's edit, the slots after it.
+  let typeRefreshed = false;
+  await page.route(typePath, (route) =>
+    route.fulfill({ json: { id, name: "Знакомство", durationMinutes: typeRefreshed ? 45 : 30 } }),
+  );
+  await page.route(`${typePath}/availability`, (route) =>
+    route.fulfill({
+      json: {
+        timeZone,
+        days: [{ date: "2026-02-02", slots: [{ startsAt, endsAt: "2026-02-02T07:00:00Z" }] }],
+      },
+    }),
+  );
+
+  await page.goto(pagePath);
+  await expect(page.getByText("30 мин", { exact: true })).toBeVisible();
+  const outdated = page
+    .getByRole("alert")
+    .filter({ hasText: "Сведения о типе встречи изменились. Обновите доступное время." });
+  await expect(outdated).toBeVisible();
+  await expect(page.getByRole("button", { name: "09:15" })).toBeDisabled();
+
+  typeRefreshed = true;
+  await page.getByRole("button", { name: "Обновить доступное время" }).click();
+  await expect(page.getByText("45 мин", { exact: true })).toBeVisible();
+  await expect(outdated).toHaveCount(0);
+  await page.getByRole("button", { name: "09:15" }).click();
+  await expect(page.getByText("Вы выбрали время: 09:15–10:00")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Подтвердить запись" })).toBeEnabled();
+});
+
 test("refreshes the selected slot and asks the guest to choose again after duration changes", async ({
   page,
 }) => {

@@ -572,7 +572,11 @@ test("creation replay and attempt check return the original type after it is edi
   });
 });
 
-test("migration snapshots a saved creation attempt from the pre-snapshot schema", async () => {
+test.each([
+  ["the pre-snapshot schema", ""],
+  // A previous start added every column and stopped before filling the rows.
+  ["an interrupted migration", ", meetingTypeName TEXT, description TEXT, durationMinutes INTEGER"],
+])("migration snapshots a saved creation attempt from %s", async (_, snapshotColumns) => {
   using database = new DatabaseSync(":memory:");
   database.exec(`
     CREATE TABLE meeting_types (
@@ -583,7 +587,7 @@ test("migration snapshots a saved creation attempt from the pre-snapshot schema"
     ) STRICT;
     CREATE TABLE meeting_type_attempts (
       id TEXT PRIMARY KEY,
-      meetingTypeId TEXT REFERENCES meeting_types(id)
+      meetingTypeId TEXT REFERENCES meeting_types(id)${snapshotColumns}
     ) STRICT;
   `);
   const attemptId = randomUUID();
@@ -676,9 +680,18 @@ test("rejects a booking when the selected slot duration no longer matches the ty
 
   const currentSlot = await app.request(`/api/meeting-types/${type.id}/availability`);
   const available = await currentSlot.json();
-  expect(
-    available.days.flatMap((day: { slots: { startsAt: string; endsAt: string }[] }) => day.slots),
-  ).not.toContainEqual(staleSlot);
+  const slots = available.days.flatMap(
+    (day: { slots: { startsAt: string; endsAt: string }[] }) => day.slots,
+  );
+  // Availability slots have only their bounds; compare in that shape.
+  expect(slots).not.toContainEqual({
+    startsAt: staleSlot.startsAt,
+    endsAt: staleSlot.expectedEndsAt,
+  });
+  expect(slots).toContainEqual({
+    startsAt: staleSlot.startsAt,
+    endsAt: "2026-02-02T07:00:00Z",
+  });
   const booked = await app.request(`/api/meeting-types/${type.id}/bookings`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "Idempotency-Key": randomUUID() },
