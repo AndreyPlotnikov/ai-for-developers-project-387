@@ -36,7 +36,7 @@ function fieldMessage(field: Field) {
 function validate(values: Values) {
   return MeetingTypesCreateMeetingTypeBody.safeParse({
     name: values.name.trim(),
-    description: values.description || undefined,
+    description: values.description.trim() || undefined,
     durationMinutes: /^\d+$/.test(values.durationMinutes.trim())
       ? Number(values.durationMinutes)
       : NaN,

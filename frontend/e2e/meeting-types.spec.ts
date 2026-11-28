@@ -18,7 +18,7 @@ test("the owner creates a meeting type and the guest opens it from the catalog o
   await page.getByRole("textbox", { name: "Название" }).fill("  Консультация  ");
   await page
     .getByRole("textbox", { name: "Описание (необязательно)" })
-    .fill("<strong>Вопросы</strong>");
+    .fill("  <strong>Вопросы</strong>  ");
   await page.getByRole("textbox", { name: "Длительность (минуты)" }).fill("30");
 
   const create = page.getByRole("button", { name: "Создать", exact: true });
@@ -37,7 +37,7 @@ test("the owner creates a meeting type and the guest opens it from the catalog o
   await expect(retry).toBeFocused();
   await expect(page.getByRole("textbox", { name: "Название" })).toHaveValue("  Консультация  ");
   await expect(page.getByRole("textbox", { name: "Описание (необязательно)" })).toHaveValue(
-    "<strong>Вопросы</strong>",
+    "  <strong>Вопросы</strong>  ",
   );
   await expect(page.getByRole("textbox", { name: "Длительность (минуты)" })).toHaveValue("30");
 
