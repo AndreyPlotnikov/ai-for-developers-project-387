@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.3.0](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/compare/v1.2.0...v1.3.0) (2026-11-28)
+
+
+### Features
+
+* распознавать implement-spec без слеша и дать агенту час ([#19](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/issues/19)) ([c2d10f6](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/commit/c2d10f6a42dd0deccaa0d4a83d60ed653af97b8f))
+* редактирование типа встречи ([#3](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/issues/3)) ([#21](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/issues/21)) ([78d049d](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/commit/78d049d6906e6abd36d82a35c03a57ef083aaf90))
+
+
+### Bug Fixes
+
+* исправить ссылку на логи и причину отмены в отчёте агента ([#24](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/issues/24)) ([dfa3463](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/commit/dfa34639c13e4fe38027c4f4f39f9e4597e033af))
+* не считать пропущенные тесты успешной браузерной проверкой ([#28](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/issues/28)) ([c5c5ce9](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/commit/c5c5ce944ae457fc02a07a977dd719caa253f6e8))
+* разрешить отчёту агента комментировать PR ([#25](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/issues/25)) ([0d5079c](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/commit/0d5079ca5e119c5274ca270ae634e7931d95e29b))
+
 ## [1.2.0](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/compare/v1.1.0...v1.2.0) (2026-11-28)
 
 
