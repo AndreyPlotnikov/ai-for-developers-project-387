@@ -44,7 +44,8 @@ jobs:
           if [[ -f frontend/playwright.acceptance.config.ts ]]; then
             echo 'present=true' >> "$GITHUB_OUTPUT"
           else
-            echo 'This PR has no acceptance tests; nothing to check.' | tee browser-check/result.txt
+            echo 'This PR has no acceptance tests; nothing to check.'
+            sed -i 's/^result=setup_failed$/result=skipped/' browser-check/result.txt
           fi
       - if: steps.tests.outputs.present == 'true'
         uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5
@@ -91,6 +92,12 @@ jobs:
               ["json", { outputFile: "$evidence/results.json" }],
             ],
             use: { ...base.use, trace: "on", screenshot: "on" },
+            // Project settings take precedence, so force evidence there too.
+            projects: base.projects?.map((project) => ({
+              ...project,
+              outputDir: undefined,
+              use: { ...project.use, trace: "on", screenshot: "on" },
+            })),
           };
           EOF
           set +e
