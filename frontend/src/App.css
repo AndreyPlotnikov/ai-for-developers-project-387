@@ -232,6 +232,12 @@ a {
   content: "";
 }
 
+.meeting-card .primary-button {
+  position: relative;
+  z-index: 1;
+  margin-top: 12px;
+}
+
 .meeting-card h3 {
   margin: 0;
 }

@@ -51,6 +51,11 @@ export function MeetingTypesPage({ ownerView = false }: { ownerView?: boolean })
                 </a>
               </h3>
               <MeetingTypeDetails meetingType={meetingType} />
+              {ownerView && (
+                <a className="primary-button" href={editMeetingTypePath(meetingType.id)}>
+                  Редактировать
+                </a>
+              )}
             </li>
           ))}
         </ul>
@@ -109,4 +114,8 @@ function MeetingTypeDetails({ meetingType }: { meetingType: MeetingType }) {
 
 export function meetingTypePath(id: string) {
   return `/book/${encodeURIComponent(id)}`;
+}
+
+export function editMeetingTypePath(id: string) {
+  return `/admin/meeting-types/${encodeURIComponent(id)}/edit`;
 }
