@@ -18,6 +18,12 @@ import type { MeetingTypeEnv } from "../meeting-types.js";
 const factory = createFactory<MeetingTypeEnv>();
 const normalizedInput = MeetingTypesCreateMeetingTypeBody.extend({
   name: z.string().trim().pipe(MeetingTypesCreateMeetingTypeBody.shape.name),
+  description: z
+    .string()
+    .trim()
+    .pipe(MeetingTypesCreateMeetingTypeBody.shape.description.unwrap())
+    .transform((description) => description || undefined)
+    .optional(),
 });
 export const meetingTypesCreateMeetingTypeHandlers = factory.createHandlers(
   zValidator("json", normalizedInput, (result, c) => {

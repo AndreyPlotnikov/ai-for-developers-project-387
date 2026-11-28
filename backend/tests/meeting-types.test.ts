@@ -30,6 +30,46 @@ test("a new meeting type appears in the catalog and can be opened by ID", async 
   expect(await detail.json()).toEqual(meetingType);
 });
 
+test("trims descriptions before saving and omits a whitespace-only description", async () => {
+  using database = new DatabaseSync(":memory:");
+  const app = createApp(database);
+  const create = (description: string) =>
+    app.request("/api/meeting-types", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Консультация", description, durationMinutes: 30 }),
+    });
+
+  const described = await create("  Обсудим проект.  ");
+  expect(described.status).toBe(201);
+  const describedType = await described.json();
+  expect(describedType.description).toBe("Обсудим проект.");
+
+  const blank = await create(" \t\n ");
+  expect(blank.status).toBe(201);
+  const blankType = await blank.json();
+  expect(blankType).not.toHaveProperty("description");
+
+  expect(await (await app.request("/api/meeting-types")).json()).toEqual({
+    ownerName: "Андрей Плотников",
+    meetingTypes: [describedType, blankType],
+  });
+});
+
+test("checks the description limit after trimming", async () => {
+  using database = new DatabaseSync(":memory:");
+  const app = createApp(database);
+  const description = ` ${"я".repeat(1000)} `;
+  const response = await app.request("/api/meeting-types", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "A", description, durationMinutes: 30 }),
+  });
+
+  expect(response.status).toBe(201);
+  expect((await response.json()).description).toBe("я".repeat(1000));
+});
+
 test.each([
   [{ name: " \t " }, "name"],
   [{ name: "я".repeat(101) }, "name"],
@@ -151,7 +191,11 @@ test("recovers the same created type through HTTP after the application restarts
   const request = {
     method: "POST",
     headers: { "Content-Type": "application/json", "Idempotency-Key": attemptId },
-    body: JSON.stringify({ name: "Консультация", durationMinutes: 30 }),
+    body: JSON.stringify({
+      name: "Консультация",
+      description: "  Описание для повтора  ",
+      durationMinutes: 30,
+    }),
   };
 
   async function createType() {
