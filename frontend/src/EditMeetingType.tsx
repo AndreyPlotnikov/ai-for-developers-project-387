@@ -44,18 +44,26 @@ export function EditMeetingType({ id }: { id: string }) {
   const [errors, setErrors] = useState<Errors>({});
   const [saveError, setSaveError] = useState("");
   const [status, setStatus] = useState<"editing" | "saving" | "failed">("editing");
+  const [focusField, setFocusField] = useState<Field>();
   const [updated, setUpdated] = useState<MeetingType>();
   const form = useRef<HTMLFormElement>(null);
   const submitButton = useRef<HTMLButtonElement>(null);
   const successHeading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
+    if (status !== "saving" && focusField) {
+      form.current?.querySelector<HTMLElement>(`#${focusField}`)?.focus();
+      setFocusField(undefined);
+    }
+  }, [focusField, status]);
+
+  useEffect(() => {
     if (meetingType && !values) setValues(valuesFor(meetingType));
   }, [meetingType, values]);
 
   useEffect(() => {
-    if (status === "failed" || saveError) submitButton.current?.focus();
-  }, [status, saveError]);
+    if (status === "failed") submitButton.current?.focus();
+  }, [status]);
 
   useEffect(() => {
     if (updated) successHeading.current?.focus();
@@ -97,7 +105,7 @@ export function EditMeetingType({ id }: { id: string }) {
   function showErrors(nextErrors: Errors) {
     setErrors(nextErrors);
     const field = fields.find((key) => nextErrors[key]);
-    if (field) form.current?.querySelector<HTMLElement>(`#${field}`)?.focus();
+    if (field) setFocusField(field);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {

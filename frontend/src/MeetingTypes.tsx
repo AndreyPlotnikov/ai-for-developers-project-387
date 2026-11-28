@@ -116,6 +116,6 @@ export function meetingTypePath(id: string) {
   return `/book/${encodeURIComponent(id)}`;
 }
 
-export function editMeetingTypePath(id: string) {
+function editMeetingTypePath(id: string) {
   return `/admin/meeting-types/${encodeURIComponent(id)}/edit`;
 }
