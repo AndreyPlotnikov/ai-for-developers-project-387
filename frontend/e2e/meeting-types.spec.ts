@@ -67,9 +67,54 @@ test("the owner creates a meeting type and the guest opens it from the catalog o
     await guest.goto(directLink);
     await expect(guest.getByRole("heading", { name: "Консультация" })).toBeVisible();
     await expect(guest.getByText("<strong>Вопросы</strong>", { exact: true })).toBeVisible();
+    await expect(guest.getByRole("link", { name: "Редактировать" })).toHaveCount(0);
   } finally {
     await guest.close();
   }
+
+  await page.goto("/admin/meeting-types");
+  await page.getByRole("link", { name: "Редактировать" }).click();
+  await expect(page).toHaveURL(/\/admin\/meeting-types\/[^/]+\/edit$/);
+  await expect(page.getByRole("textbox", { name: "Название" })).toHaveValue("Консультация");
+  await expect(page.getByRole("textbox", { name: "Описание (необязательно)" })).toHaveValue(
+    "<strong>Вопросы</strong>",
+  );
+  await expect(page.getByRole("textbox", { name: "Длительность (минуты)" })).toHaveValue("30");
+  await expect(
+    page.getByText(/уже созданные встречи не меняются.*новые записи получат новую длительность/i),
+  ).toBeVisible();
+
+  await page.getByRole("textbox", { name: "Название" }).fill("  Новая консультация  ");
+  await page.getByRole("textbox", { name: "Описание (необязательно)" }).fill("");
+  await page.getByRole("textbox", { name: "Длительность (минуты)" }).fill("45");
+  await page.getByRole("button", { name: "Сохранить изменения" }).click();
+  await expect(page.getByRole("heading", { name: "Изменения сохранены" })).toBeFocused();
+  const openType = page.getByRole("link", { name: "Открыть страницу типа" });
+  await expect(openType).toHaveAttribute("href", new URL(directLink).pathname);
+  const [publicTypePage] = await Promise.all([
+    page.context().waitForEvent("page"),
+    openType.click({ modifiers: ["Control"] }),
+  ]);
+  await publicTypePage.waitForLoadState();
+  await expect(publicTypePage).toHaveURL(directLink);
+  await expect(publicTypePage.getByRole("heading", { name: "Новая консультация" })).toBeVisible();
+  await expect(publicTypePage.getByText("45 мин", { exact: true })).toBeVisible();
+  await expect(publicTypePage.getByRole("link", { name: "Редактировать" })).toHaveCount(0);
+  await publicTypePage.close();
+
+  await page.getByRole("link", { name: "К списку типов", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Типы встреч" })).toBeVisible();
+  await page.getByRole("link", { name: "Редактировать" }).click();
+  await expect(page.getByRole("textbox", { name: "Название" })).toHaveValue("Новая консультация");
+  await expect(page.getByRole("textbox", { name: "Описание (необязательно)" })).toHaveValue("");
+  await expect(page.getByRole("textbox", { name: "Длительность (минуты)" })).toHaveValue("45");
+
+  await page.goto("/book");
+  await expect(page.getByRole("link", { name: "Редактировать" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Новая консультация" }).click();
+  await expect(page.getByRole("heading", { name: "Новая консультация" })).toBeVisible();
+  await expect(page.getByText("45 мин", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Редактировать" })).toHaveCount(0);
 });
 
 test("the form shows validation after blur and focuses the first invalid field on submit", async ({
