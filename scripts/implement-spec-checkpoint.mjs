@@ -42,10 +42,14 @@ if (action === 'start') {
     throw new Error('Commit or preserve tracked changes before starting');
   }
   if (existing.length && !exists) throw new Error('PR exists but its branch is missing');
-  if (run('git', ['show-ref', '--verify', '--quiet', ref], { allowFailure: true }).status === 0) {
-    throw new Error('Local integration branch already exists; inspect it before continuing');
+  const localExists = run('git', ['show-ref', '--verify', '--quiet', ref], { allowFailure: true }).status === 0;
+  if (localExists) {
+    if (!exists || git('branch', '--show-current') !== branch || git('rev-parse', 'HEAD') !== git('rev-parse', remoteRef)) {
+      throw new Error('Local integration branch differs from the remote; inspect it before continuing');
+    }
+  } else {
+    git('checkout', '-b', branch, exists ? remoteRef : `refs/remotes/origin/${base}`);
   }
-  git('checkout', '-b', branch, exists ? remoteRef : `refs/remotes/origin/${base}`);
   console.log(`Using ${branch}${exists ? ' (resumed)' : ' (new)'}`);
 } else {
   if (git('symbolic-ref', '--quiet', '--short', 'HEAD') !== branch) throw new Error(`Checkout ${branch} first`);

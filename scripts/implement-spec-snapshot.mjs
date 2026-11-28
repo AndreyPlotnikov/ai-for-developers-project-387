@@ -17,6 +17,7 @@ try {
     const actual = realpathSync(path);
     const rel = relative(root, actual);
     if (rel.startsWith('..') || isAbsolute(rel)) throw new Error('Worktree outside workspace; snapshot refused');
+    if (run('git', ['diff', '--name-only', '--diff-filter=U', '-z'], actual)) throw new Error('unresolved merge; snapshot refused');
     const stages = [
       { name: 'staged', args: ['--cached'] },
       { name: 'unstaged', args: [] },

@@ -19,7 +19,7 @@ test('checkpoint survives an interrupted run and resumes the same branch and PR'
     writeFileSync(join(bin, 'gh'), `#!/usr/bin/env node\nconst fs=require('fs'); const f=process.env.TEST_PR_STATE; const p=JSON.parse(fs.readFileSync(f)); if(process.argv[3]==='list') console.log(JSON.stringify(p)); else if(process.argv[3]==='create'){p.push({number:1,state:'OPEN',isDraft:true,baseRefName:'main',url:'https://example.test/pr/1',body:process.argv[process.argv.indexOf('--body')+1]}); fs.writeFileSync(f,JSON.stringify(p));} else if(process.argv[3]==='edit'){p[0].body=process.argv[process.argv.indexOf('--body')+1];fs.writeFileSync(f,JSON.stringify(p));} else process.exit(1);\n`, { mode: 0o755 });
     writeFileSync(join(bin, 'betterleaks'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     const env = { PATH: `${bin}${delimiter}${process.env.PATH}`, TEST_PR_STATE: state };
-    const origin = join(dir, 'origin.git'); const first = join(dir, 'first'); const second = join(dir, 'second');
+    const origin = join(dir, 'origin.git'); const first = join(dir, 'first'); const second = join(dir, 'second'); const prClone = join(dir, 'pr-clone');
     ok(command(dir, 'git', ['init', '--bare', origin]));
     ok(command(dir, 'git', ['init', '-b', 'main', first]));
     for (const args of [['config', 'user.email', 'test@example.test'], ['config', 'user.name', 'Test'], ['remote', 'add', 'origin', origin]]) ok(command(first, 'git', args));
@@ -46,6 +46,8 @@ test('checkpoint survives an interrupted run and resumes the same branch and PR'
     assert.match(prs[0].body, /Closes #43/);
     assert.match(prs[0].body, /Closes #44/);
     assert.match(ok(command(dir, 'git', ['--git-dir', origin, 'show', 'refs/heads/implement-spec/42:file.txt'])), /second ticket/);
+    ok(command(dir, 'git', ['clone', '-b', 'implement-spec/42', origin, prClone]));
+    ok(command(prClone, 'node', [checkpoint, 'start', '42', 'main'], env));
     assert.notEqual(command(first, 'node', [checkpoint, 'checkpoint', '42', 'main'], env).status, 0);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
