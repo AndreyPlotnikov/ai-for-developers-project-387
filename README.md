@@ -140,6 +140,24 @@ Workflow [lighthouse-audit.yml](.github/workflows/lighthouse-audit.yml) запу
 
 Учебный режим: при ручном запуске выберите `report: training`. Вместо Lighthouse используется [учебный отчёт](.github/audit/training-report.json) с подготовленной находкой. Созданная задача получает метку `training` и префикс «[Учебная]» и не считается подтверждённым дефектом приложения. Повторный запуск с тем же отчётом показывает, что дубликат не создаётся.
 
+Результаты ручных запусков из `main` 28.11.2026 (все в [журнале аудита](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/issues/31)):
+
+| Запуск | Отчёт | Итог агента |
+|---|---|---|
+| [46180199259](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/actions/runs/46180199259) | `training` | создана учебная задача [#32](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/issues/32), [вывод](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/issues/31#issuecomment-7244417886) |
+| [46180340160](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/actions/runs/46180340160) | `training`, тот же отчёт | «уже есть #32», новая задача и комментарий в #32 не созданы, [вывод](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/issues/31#issuecomment-7244433857) |
+| [46180365113](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/actions/runs/46180365113) | `live`, Lighthouse 13.6.0 | performance 0.76, accessibility 1, best practices 0.96, SEO 0.90; создана задача [#33](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/issues/33) «favicon.ico отдаёт 404», [вывод](https://github.com/AndreyPlotnikov/ai-for-developers-project-387/issues/31#issuecomment-7244452973) |
+
+Полные отчёты лежат в артефактах `lighthouse-audit-<run_id>-1` этих запусков до истечения 30 дней; постоянный итог — комментарии в журнале и сами задачи. Задача #33 остаётся входящим обращением: брать ли её в работу, решает владелец.
+
+### Выводы о работе GitHub-агента
+
+- Агент надёжно выполняет узкий сценарий, когда детерминированные части вынесены из него: отчёт снимает обычный шаг, отпечатки находок считает скрипт, а шаг без модели проверяет публикацию и отсутствие дублей. Поиск дублей по отпечатку в теле issue оказался надёжнее, чем просить модель сравнивать заголовки.
+- По `live`-отчёту агент не ограничился сводкой: он открыл полный отчёт и указал конкретный URL с ошибкой 404, хотя в сводке было только «Browser errors were logged to the console».
+- Больше всего уточнений потребовали не промпты, а окружение запуска. На предыдущих шагах пришлось увеличить тайм-аут implement-spec до часа и научить скрипт контрольных точек распознавать команду без слэша. PR от `github-actions[bot]` не запускали авторевью. Отчёт о сбое строил ссылку `attempts/undefined` и падал с 403 без `pull-requests: write`. Комментарии к строкам diff выполняют воркфлоу из ветки PR, а не из `main`.
+- Независимое ревью полезно на первом круге: здесь оно нашло лимит выборки при поиске дублей, ошибочные проверки Lighthouse, выдаваемые за пройденные, и слишком слабую проверку публикации. Последующие круги в основном дают мелкие замечания, поэтому после одного раунда исправлений я фиксирую оставшиеся как принятые ограничения.
+- Агенту нужен явный предел: бюджет запусков на PR, тайм-ауты задачи и агента, одна группа параллелизма и минимальные права токена. Без этого ошибка в постановке превращается в повторные платные запуски.
+
 ## Проверки
 
 Каталоги node_modules исключены из Git корневым .gitignore.
